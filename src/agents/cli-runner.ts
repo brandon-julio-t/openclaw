@@ -363,7 +363,7 @@ async function runPreparedCliAgentOwned(
     if (params.beforePrompt && hookRunner?.hasHooks("agent_end")) {
       await params.beforePrompt();
     }
-    return runCliAgentEndHook(params, {
+    return runCliAgentEndHook(context, {
       event: {
         messages,
         success: error === undefined,

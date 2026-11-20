@@ -245,6 +245,7 @@ export async function runEmbeddedAgentViaCliBackendIfEligible(
       imageOrder: params.imageOrder,
       media: params.media,
       provider: eligibility.provider,
+      modelProvider: params.provider,
       model: params.model,
       ...(Object.hasOwn(params, "preparedModelProfile")
         ? { preparedModelProfile: params.preparedModelProfile }
