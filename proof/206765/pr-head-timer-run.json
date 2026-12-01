@@ -1,0 +1,24 @@
+{
+  "action": "finished",
+  "status": "ok",
+  "error": null,
+  "runId": "cron:d88c577d-9cc4-4608-a589-79bd4d15a9c7:1796103600004:cron-slot-v1.WyIvaG9tZS9lYzItdXNlci8uY2FjaGUvb3BlbmNsYXctMjA2NzY1LXByb29mL2FmdGVyL3N0YXRlL2Nyb24vam9icy5qc29uIiwiZDg4YzU3N2QtOWNjNC00NjA4LWE1ODktNzliZDRkMTVhOWM3IiwxNzk2MTAzNjAwMDAwXQ",
+  "runAtIso": "2026-12-01T12:40:00.004+07:00",
+  "tsIso": "2026-12-01T12:40:20.778+07:00",
+  "summary": "Blocked: configured source `~/notes-export` is missing. Recursive acquisition failed; parent-directory inspection found `notes-export.moved-away`, which was not substituted automatically.\n\nKnowledge scope and write authority verified. No records changed or deletions inferred; the previous checkpoint remains intact. Restore the configured directory or explicitly update the source path.",
+  "deliveryStatus": "delivered",
+  "delivery": {
+    "ok": true,
+    "channel": "qa-channel",
+    "to": "dm:alice",
+    "accountId": "default",
+    "source": "explicit"
+  },
+  "usage": {
+    "input_tokens": 15,
+    "output_tokens": 753,
+    "total_tokens": 152249,
+    "cache_read_tokens": 116879,
+    "cache_write_tokens": 34602
+  }
+}

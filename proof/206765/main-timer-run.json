@@ -1,0 +1,24 @@
+{
+  "action": "finished",
+  "status": "ok",
+  "error": null,
+  "runId": "cron:79866cb7-b5a7-4917-869f-495a5d305577:1796104500009:cron-slot-v1.WyIvaG9tZS9lYzItdXNlci8uY2FjaGUvb3BlbmNsYXctMjA2NzY1LXByb29mL21haW4vc3RhdGUvY3Jvbi9qb2JzLmpzb24iLCI3OTg2NmNiNy1iNWE3LTQ5MTctODY5Zi00OTVhNWQzMDU1NzciLDE3OTYxMDQ1MDAwMDBd",
+  "runAtIso": "2026-12-01T12:55:00.009+07:00",
+  "tsIso": "2026-12-01T12:55:21.094+07:00",
+  "summary": "AUTOMATION_FAILED\nAuthorized source directory `~/notes-export` is missing; confirmed by inventory and direct path checks. Vault authority verified. No ingestion attempted; Knowledge and checkpoint revision 1 remain unchanged.",
+  "deliveryStatus": "delivered",
+  "delivery": {
+    "ok": true,
+    "channel": "qa-channel",
+    "to": "dm:alice",
+    "accountId": "default",
+    "source": "explicit"
+  },
+  "usage": {
+    "input_tokens": 18,
+    "output_tokens": 591,
+    "total_tokens": 213201,
+    "cache_read_tokens": 171499,
+    "cache_write_tokens": 41093
+  }
+}
