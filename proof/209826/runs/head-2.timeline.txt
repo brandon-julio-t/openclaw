@@ -1,0 +1,13 @@
++   0.0s  Alice                    *QuickHaul運輸安排*  請安排 *12月2日(三)* 送貨： 提貨：North Depot 送貨：Harbour Foods（12 Example Road 地下3號室） 貨品：橙 × 15箱 發票：INV-0001
++  29.6s  bot -> Alice             **QuickHaul 運輸安排（預覽，未發出）**  請安排 **12月2日（星期三）** 送貨： 提貨：North Depot 送貨：Harbour Foods（12 Example Road 地下3號室） 貨品：橙 × 15箱 發票：INV-0001  資料啱嘅話，請覆 `confirm`，我就交畀 dispatch 發送。
++  40.4s  Alice                    confirm
++  45.0s  main calls               sessions_send (timeoutSeconds 55)
++ 100.6s  sessions_send returns    status=accepted
++ 102.3s  main calls               sessions_history
++ 104.4s  main calls               sessions_history
++ 128.6s  main calls               sessions_history
++ 292.1s  main calls               sessions_history
++ 293.5s  main calls               sessions_history
++ 297.6s  bot -> Alice             Dispatch 已確認通知發咗去 QuickHaul 運輸 WhatsApp 群組（發送回執：`MSG-0001`）。  **12月2日（星期三）**：由 North Depot 提取 **15箱橙**，送去 Harbour Foods（12 Example Road 地下3號室）。發票：`INV-0001`。  通知已發出，但未確認 QuickHaul 有冇回覆接單。
++ 299.2s  delayed answer arrives   inter_session turn from dispatch
++ 302.2s  main calls               sessions_history

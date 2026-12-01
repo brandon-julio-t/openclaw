@@ -1,0 +1,10 @@
+[
+  {
+    "timestamp": 1796113858387,
+    "text": "**QuickHaul 運輸安排（預覽，未發出）**\n\n請安排 **12月2日（星期三）** 送貨：\n提貨：North Depot\n送貨：Harbour Foods（12 Example Road 地下3號室）\n貨品：橙 × 15箱\n發票：INV-0001\n\n資料啱嘅話，請覆 `confirm`，我就交畀 dispatch 發送。"
+  },
+  {
+    "timestamp": 1796114126445,
+    "text": "Dispatch 已確認通知發咗去 QuickHaul 運輸 WhatsApp 群組（發送回執：`MSG-0001`）。\n\n**12月2日（星期三）**：由 North Depot 提取 **15箱橙**，送去 Harbour Foods（12 Example Road 地下3號室）。發票：`INV-0001`。\n\n通知已發出，但未確認 QuickHaul 有冇回覆接單。"
+  }
+]

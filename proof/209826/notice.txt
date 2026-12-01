@@ -1,0 +1,7 @@
+*QuickHaul運輸安排*
+
+請安排 *12月2日(三)* 送貨：
+提貨：North Depot
+送貨：Harbour Foods（12 Example Road 地下3號室）
+貨品：橙 × 15箱
+發票：INV-0001
