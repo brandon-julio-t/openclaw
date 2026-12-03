@@ -119,6 +119,11 @@ export function DetailView(
                             ? () => props.onRunsFiltersChange({ cronRunsRunId: runId })
                             : undefined;
                         })()}
+                        onResolve={
+                          props.canManage
+                            ? (resultAtMs) => props.onResolveAttention(current().job, resultAtMs)
+                            : undefined
+                        }
                       />
                     )}
                   </Show>

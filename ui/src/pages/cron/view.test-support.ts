@@ -93,6 +93,7 @@ export function createCronViewProps(overrides: Partial<CronProps> = {}): CronPro
     onToggle: () => undefined,
     onRun: () => undefined,
     onSwitchToScript: () => undefined,
+    onResolveAttention: () => undefined,
     onRemove: async () => undefined,
     onLoadMoreRuns: () => undefined,
     onRetryRuns: () => undefined,
