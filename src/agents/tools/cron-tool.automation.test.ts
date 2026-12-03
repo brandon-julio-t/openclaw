@@ -75,6 +75,15 @@ describe("automation invocation tools", () => {
     },
   );
 
+  it("tells an active automation that blocked and needs_attention are operator attention", () => {
+    const { tool } = createInvocation(false);
+    expect(tool.description).toContain(
+      "blocked and needs_attention ask the Gateway operator to act and stay flagged until a later progress or done",
+    );
+    expect(tool.description).toContain("a report or alert produced for its recipients is done");
+    expect(tool.description).toContain("record done once a flagged problem no longer holds");
+  });
+
   it.each([
     {
       input: {},

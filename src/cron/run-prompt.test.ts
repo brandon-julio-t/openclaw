@@ -49,3 +49,23 @@ it("supplies the retained result as data without changing job instructions", asy
   expect(commandBody).toContain("Do not record no_change or return NO_REPLY for a required report");
   expect(commandBody).toContain('{"action":"record_result","outcome":"no_change"}');
 });
+
+it("tells the run when operator attention is warranted and how it clears", async () => {
+  const { commandBody } = await buildCronCommandBody({
+    job: {
+      id: "report",
+      name: "Synthetic report",
+      payload: { kind: "agentTurn", message: "Send the daily stock alert." },
+    },
+    cfg: {},
+    message: "Send the daily stock alert.",
+    formattedTime: "2026-12-03T00:00:00Z",
+    timeLine: "Current time: 2026-12-03T00:00:00Z",
+  });
+
+  expect(commandBody).toContain(
+    "blocked and needs_attention ask the Gateway operator to act and stay flagged until a later progress or done",
+  );
+  expect(commandBody).toContain("a report or alert produced for its recipients is done");
+  expect(commandBody).toContain("record done once a flagged problem no longer holds");
+});
