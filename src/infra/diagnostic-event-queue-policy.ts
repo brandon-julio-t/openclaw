@@ -20,6 +20,7 @@ const DIAGNOSTIC_EVENT_POLICIES = [
   { ...ASYNC_EVENT, name: "tool.execution.blocked", priority: true },
   { ...ASYNC_EVENT, name: "skill.used" },
   { ...ASYNC_EVENT, name: "exec.process.completed" },
+  { ...ASYNC_EVENT, name: "plugin.span.completed" },
   { ...ASYNC_EVENT, name: "exec.approval.followup_suppressed" },
   { ...ASYNC_EVENT, name: "message.delivery.started" },
   { ...ASYNC_EVENT, name: "message.delivery.completed" },

@@ -242,6 +242,33 @@ export function createToolAndSystemRecorders(runtime: DiagnosticsRecorderRuntime
       }
       span.end(evt.ts);
     },
+    "plugin.span.completed"(evt, metadata) {
+      if (!runtime.tracesEnabled) {
+        return;
+      }
+      // Only the host helper emits with the run's trusted ambient context; an event a plugin
+      // emits itself has no trusted parent and is not exported, so attribution stays host-bound.
+      const parentContext = runtime.exportedInternalOrTrustedContext(evt, metadata);
+      if (!parentContext) {
+        return;
+      }
+      const spanAttrs: Record<string, string | number | boolean> = {
+        "openclaw.plugin": normalizeDiagnosticValue(evt.pluginId, "unknown"),
+        "openclaw.plugin.span": normalizeDiagnosticValue(evt.spanName, "other"),
+        "openclaw.outcome": evt.outcome,
+      };
+      for (const [key, value] of Object.entries(evt.attributes ?? {})) {
+        spanAttrs[`openclaw.plugin.attr.${key}`] = value;
+      }
+      const span = runtime.spanWithDuration("openclaw.plugin.span", spanAttrs, evt.durationMs, {
+        parentContext,
+        endTimeMs: evt.ts,
+      });
+      if (evt.outcome === "failed") {
+        span.setStatus({ code: SpanStatusCode.ERROR });
+      }
+      span.end(evt.ts);
+    },
     "diagnostic.heartbeat"(evt) {
       runtime.queueDepthHistogram.record(evt.queued, { "openclaw.channel": "heartbeat" });
     },

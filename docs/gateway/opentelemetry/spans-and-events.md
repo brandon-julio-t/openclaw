@@ -61,6 +61,9 @@ Omitting the option preserves prompt statistics for interested subscribers.
   - Optional `openclaw.skill.fingerprint`: SHA-256 of the complete instruction body actually delivered by `read` or `skills_read`. Cached reads reuse the delivered identity; unread support files and discovery results do not contribute. The fingerprint is omitted when no traced instruction delivery is known and never labels metrics.
 - `openclaw.exec`
   - `openclaw.exec.target`, `openclaw.exec.mode`, `openclaw.outcome`, `openclaw.failureKind`, `openclaw.exec.command_length`, `openclaw.exec.exit_code`, `openclaw.exec.exit_signal`, `openclaw.exec.timed_out`
+- `openclaw.plugin.span`
+  - `openclaw.plugin` (host-bound plugin id), `openclaw.plugin.span` (the name the plugin passed to `api.traces.withSpan`), `openclaw.outcome`, and up to eight bounded `openclaw.plugin.attr.*` values
+  - Child of the run the plugin was invoked in. Recorded only through the host helper; a diagnostic event a plugin emits itself has no trusted parent and is not exported. Outside a run, nothing is exported.
 - `openclaw.webhook.processed`
   - `openclaw.channel`, `openclaw.webhook`
 - `openclaw.webhook.error`

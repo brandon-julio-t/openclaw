@@ -35,6 +35,7 @@ import { getPluginInstance } from "./plugin-instance-scope.js";
 import { PluginInstance } from "./plugin-instance.js";
 import { createPluginMetricsApi } from "./plugin-metrics.js";
 import { getPluginRuntimeEntrySource } from "./plugin-runtime-artifact-binding.js";
+import { createPluginTracesApi } from "./plugin-traces.js";
 import { projectPluginContributions } from "./registry-contributions.js";
 import { getPluginRegistryInspectionResources } from "./registry-inspection-resources.js";
 import {
@@ -289,6 +290,10 @@ export function createPluginRegistry(registryOptions: PluginRegistryParams) {
         ? {
             registerSubagentProfile,
           }
+        : {}),
+      // Spans are content-free and bounded; the exporter decides whether they leave the process.
+      ...(registrationMode === "full" && registryParams.activateGlobalSideEffects !== false
+        ? { traces: createPluginTracesApi(record.id) }
         : {}),
       // Exporters can start or stop without reloading this producer. Grant the recorder
       // on operator opt-in; the broker forwards samples only while an exporter listens.

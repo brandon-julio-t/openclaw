@@ -433,6 +433,11 @@ function sanitizeDiagnosticEvent(event: DiagnosticEventPayload): DiagnosticStabi
       );
       assignReasonCode(record, event.failureKind);
       break;
+    case "plugin.span.completed":
+      record.pluginId = event.pluginId;
+      record.target = event.spanName;
+      copy(event, "durationMs", "outcome");
+      break;
     case "exec.approval.followup_suppressed":
       copy(event, "approvalId", "phase");
       assignReasonCode(record, event.reason);

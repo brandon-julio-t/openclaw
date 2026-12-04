@@ -2744,6 +2744,39 @@ describe("diagnostics-otel service", () => {
     expect(execParents[1]).toBeUndefined();
   });
 
+  test("nests host-recorded plugin spans under the run and ignores plugin-emitted copies", async () => {
+    await startServiceFixture(["traces", "metrics"]);
+
+    emitTrustedEvent("run.started");
+    const runSpanContext = spanByName("openclaw.run").spanContext();
+    const pluginEvent = {
+      type: "plugin.span.completed",
+      pluginId: "demo-plugin",
+      spanName: "profile.read",
+      durationMs: 12,
+      outcome: "failed",
+      attributes: { store: "sqlite" },
+      trace: createTestTrace(CHILD_SPAN_ID, SPAN_ID),
+    } as const;
+
+    emitDiagnosticEventWithTrustedTraceContext(pluginEvent);
+    // A plugin can reach the public emitter; without the run's trusted context it exports nothing.
+    emitDiagnosticEvent({ ...pluginEvent, pluginId: "someone-else" });
+    await flushDiagnosticEvents();
+
+    const parents = startedSpanParentContexts("openclaw.plugin.span");
+    expect(parents).toHaveLength(1);
+    expect(parents[0]?.traceId).toBe(TRACE_ID);
+    expect(parents[0]?.spanId).toBe(runSpanContext.spanId);
+    expect(startedSpanCall("openclaw.plugin.span")?.[1]?.attributes).toMatchObject({
+      "openclaw.plugin": "demo-plugin",
+      "openclaw.plugin.span": "profile.read",
+      "openclaw.outcome": "failed",
+      "openclaw.plugin.attr.store": "sqlite",
+    });
+    expect(spanByName("openclaw.plugin.span")?.setStatus).toHaveBeenCalledWith({ code: 2 });
+  });
+
   test("exports exec process spans without command text", async () => {
     await startServiceFixture(["traces", "metrics"]);
 

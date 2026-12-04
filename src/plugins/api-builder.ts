@@ -142,6 +142,7 @@ export function buildPluginApi(params: BuildPluginApiParams): OpenClawPluginApi 
     runtime: params.runtime,
     logger: params.logger,
     ...(params.metrics ? { metrics: params.metrics } : {}),
+    ...(params.traces ? { traces: params.traces } : {}),
     ...registrations,
     ...(params.registerSubagentProfile
       ? { registerSubagentProfile: params.registerSubagentProfile }

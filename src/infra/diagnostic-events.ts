@@ -520,6 +520,16 @@ export type DiagnosticSkillUsedEvent = DiagnosticSessionEvent & {
   toolCallId?: string;
 };
 
+/** One callback a plugin ran through `api.traces.withSpan`; the host binds `pluginId`. */
+type DiagnosticPluginSpanCompletedEvent = DiagnosticBaseEvent & {
+  type: "plugin.span.completed";
+  pluginId: string;
+  spanName: string;
+  durationMs: number;
+  outcome: "completed" | "failed";
+  attributes?: Readonly<Record<string, string | number | boolean>>;
+};
+
 type DiagnosticExecProcessCompletedEvent = DiagnosticBaseEvent & {
   type: "exec.process.completed";
   sessionKey?: string;
@@ -697,6 +707,7 @@ export type DiagnosticEventPayload =
   | DiagnosticToolExecutionBlockedEvent
   | DiagnosticSkillUsedEvent
   | DiagnosticExecProcessCompletedEvent
+  | DiagnosticPluginSpanCompletedEvent
   | DiagnosticExecApprovalFollowupSuppressedEvent
   | DiagnosticRunStartedEvent
   | DiagnosticRunCompletedEvent

@@ -228,6 +228,11 @@ export type OpenClawPluginApi = {
    */
   metrics?: import("./plugin-metrics.js").PluginMetricsApi;
   /**
+   * Records plugin work as child spans of the current run through the Gateway's diagnostics
+   * exporter. Present in full registration; a no-op while diagnostics are disabled.
+   */
+  traces?: import("./plugin-traces.js").PluginTracesApi;
+  /**
    * Grouped facade over the existing flat session-related plugin API.
    * Flat methods remain supported for compatibility.
    */
