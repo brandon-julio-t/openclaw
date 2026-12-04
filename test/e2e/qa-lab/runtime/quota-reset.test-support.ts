@@ -125,6 +125,89 @@ export async function startQuotaProvider(
   tls?: { key: Buffer; cert: Buffer },
 ) {
   let phase: Phase = "healthy";
+  // Local proof for openclaw#205881: one tool call, then a provider overload.
+  let proofOverload: "off" | "armed" | "tool-sent" | "done" = "off";
+  let proofToolName: string | undefined;
+  let proofToolSentAt = 0;
+  let proofOverloadCount = 0;
+  const proofEvents = (body: string | undefined, websocket: boolean) => {
+    let parsed: Record<string, unknown> | undefined;
+    try {
+      parsed = asRecord(JSON.parse(body ?? "null"));
+    } catch {}
+    const generating = websocket
+      ? parsed?.type === "response.create" && parsed.generate !== false
+      : parsed !== undefined;
+    if (!generating || proofOverload === "off" || proofOverload === "done") {
+      return undefined;
+    }
+    if (proofOverload === "tool-sent") {
+      proofOverloadCount += 1;
+      // A sustained overload: every request fails until the window ends.
+      if (Date.now() - proofToolSentAt >= Number(process.env.OVERLOAD_PROOF_WINDOW_MS ?? 100_000)) {
+        proofOverload = "done";
+        return undefined;
+      }
+      return [
+        {
+          type: "error",
+          status: 503,
+          // Shape of the recorded production errorBody: the stated wait rides inside the error.
+          error: {
+            code: "server_is_overloaded",
+            headers: { "retry-after": "363", "retry-after-ms": "363000" },
+            message: "Our servers are currently overloaded. Please try again later.",
+            param: null,
+            type: "service_unavailable_error",
+          },
+        },
+      ];
+    }
+    proofOverload = "tool-sent";
+    proofToolSentAt = Date.now();
+    const tools = (Array.isArray(parsed?.tools) ? parsed.tools : []) as Array<{
+      name?: string;
+      parameters?: { properties?: Record<string, unknown> };
+    }>;
+    const tool =
+      tools.find((t) => t.name === "exec") ?? tools.find((t) => t.name === "read") ?? tools[0];
+    proofToolName = tool?.name;
+    const props = tool?.parameters?.properties ?? {};
+    const args =
+      "code" in props
+        ? {
+            title: "Proof",
+            code: process.env.OVERLOAD_PROOF_CODE ?? "await store('proof', 1); text('proof')",
+          }
+        : "path" in props
+          ? { path: "AGENTS.md" }
+          : "cmd" in props
+            ? { cmd: "echo proof > proof.txt" }
+            : "command" in props
+              ? { command: "echo proof > proof.txt" }
+              : {};
+    const item = {
+      type: "function_call",
+      id: `fc_${randomUUID().replaceAll("-", "")}`,
+      call_id: `call_${randomUUID().replaceAll("-", "")}`,
+      name: tool?.name ?? "exec",
+      arguments: JSON.stringify(args),
+      status: "completed",
+    };
+    const id = `resp${randomUUID().replaceAll("-", "")}`;
+    const usage = {
+      input_tokens: 11,
+      output_tokens: 7,
+      total_tokens: 18,
+      input_tokens_details: { cached_tokens: 0 },
+    };
+    return [
+      { type: "response.created", response: { id, status: "in_progress", output: [] } },
+      { type: "response.output_item.added", output_index: 0, item },
+      { type: "response.output_item.done", output_index: 0, item },
+      { type: "response.completed", response: { id, status: "completed", output: [item], usage } },
+    ];
+  };
   let nextSuccessObserver: { observe: () => void; model: string; path: string } | undefined;
   let nextUsageHold: { arrived: Deferred<HeldProviderResponse>; released: Deferred } | undefined;
   let nextCatalogHold: { arrived: Deferred<HeldProviderResponse>; released: Deferred } | undefined;
@@ -468,7 +551,9 @@ export async function startQuotaProvider(
           const event = failure();
           json(event.status, { error: event.error }, event.headers);
         } else {
-          const events = successEvents(recorded, backup ? BACKUP_MARKER : responseText);
+          const events =
+            (!backup && proofEvents(recorded.body, false)) ||
+            successEvents(recorded, backup ? BACKUP_MARKER : responseText);
           responses.push({
             atMs: Date.now(),
             status: 200,
@@ -501,7 +586,9 @@ export async function startQuotaProvider(
       websocket.on("error", (error) => errors.push(String(error)));
       websocket.on("message", (raw) => {
         const recorded = recordRequest(request, rawDataToString(raw), "websocket");
-        const events = exhausted() || phase === "revoked" ? [failure()] : successEvents(recorded);
+        const events =
+          proofEvents(recorded.body, true) ??
+          (exhausted() || phase === "revoked" ? [failure()] : successEvents(recorded));
         for (const event of events) {
           responses.push({
             atMs: Date.now(),
@@ -538,6 +625,12 @@ export async function startQuotaProvider(
     heldUsageResponses,
     heldCatalogResponses,
     errors,
+    armToolThenOverload() {
+      proofOverload = "armed";
+    },
+    get proofOverloadState() {
+      return { state: proofOverload, tool: proofToolName, overloadsSent: proofOverloadCount };
+    },
     setPhase(next: Phase) {
       phase = next;
     },
@@ -710,6 +803,7 @@ export async function createQuotaResetFixture(
       OPENCLAW_TEST_MINIMAL_GATEWAY: "0",
       OPENCLAW_SKIP_PROVIDERS: undefined,
       OPENCLAW_AGENT_HARNESS_FALLBACK: "none",
+      ...(process.env.OVERLOAD_PROOF_CRON === "1" ? { OPENCLAW_SKIP_CRON: undefined } : {}),
     },
     config: {
       ...(controlUi
