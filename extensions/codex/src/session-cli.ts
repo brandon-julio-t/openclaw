@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { parseDurationMs } from "openclaw/plugin-sdk/cli-runtime";
 import { getAsyncWorkSignal } from "openclaw/plugin-sdk/concurrency-runtime";
 import {
   addGatewayClientOptions,
@@ -36,7 +37,13 @@ type CodexArchiveCliOptions = CodexGatewayOptions & {
   confirmNoOtherRunner?: boolean;
 };
 
+type CodexPurgeCliOptions = CodexGatewayOptions & {
+  olderThan: string;
+  dryRun?: boolean;
+};
+
 const CODEX_SESSION_CATALOG_CLI_TIMEOUT_MS = 75_000;
+const CODEX_PURGE_CLI_TIMEOUT_MS = 600_000;
 
 function requestedAgentId(options: CodexGatewayOptions): string | undefined {
   const agentId = options.agent?.trim();
@@ -272,6 +279,33 @@ async function runCodexSessionAction(
   );
 }
 
+async function purgeCodexThreads(options: CodexPurgeCliOptions): Promise<void> {
+  const agentId = requestedAgentId(options);
+  if (!agentId) {
+    throw new Error("--agent is required");
+  }
+  const olderThanMs = parseDurationMs(options.olderThan.trim(), { defaultUnit: "d" });
+  if (!(olderThanMs > 0)) {
+    throw new Error("--older-than must be a positive duration, such as 7d");
+  }
+  const raw = await callGatewayFromCli(
+    "codex.threads.purge",
+    gatewayOptions(options),
+    { agentId, olderThanMs, dryRun: options.dryRun === true },
+    { mode: "cli", scopes: ["operator.admin"] },
+  );
+  if (!isRecord(raw) || !Array.isArray(raw.eligible) || !Array.isArray(raw.skipped)) {
+    throw new Error("Codex thread purge returned an invalid result");
+  }
+  if (options.json) {
+    writeJson(raw);
+    return;
+  }
+  const verb = raw.dryRun === true ? "Would delete" : "Deleted";
+  const count = raw.dryRun === true ? raw.eligible.length : (raw.deleted as unknown[]).length;
+  writeLine(`${verb} ${count} Codex thread(s); kept ${raw.skipped.length} that failed a check.`);
+}
+
 export function registerCodexSessionCli(program: Command): void {
   const codex = program
     .command("codex")
@@ -289,6 +323,22 @@ export function registerCodexSessionCli(program: Command): void {
       .option("--json", "Print the structured catalog response", false),
     { timeoutMs: CODEX_SESSION_CATALOG_CLI_TIMEOUT_MS },
   ).action(listCodexSessions);
+
+  addGatewayClientOptions(
+    codex
+      .command("purge")
+      .description(
+        "Delete idle Codex threads in an agent's own Codex home that no OpenClaw session owns",
+      )
+      .requiredOption("--agent <id>", "Agent whose Codex home to purge")
+      .requiredOption(
+        "--older-than <duration>",
+        "Only threads untouched for this long, such as 7d (days by default)",
+      )
+      .option("--dry-run", "List what would be deleted without deleting it", false)
+      .option("--json", "Print the structured result", false),
+    { timeoutMs: CODEX_PURGE_CLI_TIMEOUT_MS },
+  ).action(purgeCodexThreads);
 
   for (const [action, description] of [
     ["continue", "Continue a Gateway-local Codex thread as an OpenClaw branch"],

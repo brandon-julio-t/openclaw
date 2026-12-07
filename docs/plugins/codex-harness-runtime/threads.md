@@ -84,3 +84,22 @@ without continuation, and paired-node archive remains unavailable. See
 
 See [Codex supervision](/plugins/codex-supervision) for operator setup and the
 visible Control UI behavior.
+
+## Reclaim agent-home Codex history
+
+Deleting or resetting an OpenClaw session keeps its native Codex thread, so a later session can
+still attach that history. Codex keeps every thread's rollout in the agent's own Codex home and has
+no retention of its own, so an agent that runs many isolated cron jobs accumulates one rollout per
+run. Reclaim them explicitly:
+
+```bash
+openclaw codex purge --agent <id> --older-than 7d --dry-run
+openclaw codex purge --agent <id> --older-than 7d
+```
+
+The purge deletes, through Codex's `thread/delete`, only root threads in the agent's own Codex home
+that no OpenClaw session owns, that are idle, and that nothing has touched for the given time. A
+thread is kept when any spawned descendant is owned or active, because Codex deletes the whole
+subtree. It refuses to run on a `homeScope: "user"` connection, whose threads belong to the
+person's own Codex clients. `--dry-run` lists what it would delete; `--json` prints the full result,
+including the threads it kept and why. It needs `operator.admin`.

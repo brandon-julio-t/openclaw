@@ -40,6 +40,7 @@ const ALLOWED_CONTROL_PLANE_METHODS = new Set([
   "plugin/read",
   "skills/list",
   "thread/archive",
+  "thread/delete",
   "thread/inject_items",
   "thread/list",
   "thread/metadata/update",

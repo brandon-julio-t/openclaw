@@ -78,6 +78,7 @@ import {
 import { createCodexWebSearchProvider } from "./src/web-search-provider.js";
 
 const loadAccountUsage = createLazyRuntimeModule(() => import("./src/account-usage-runtime.js"));
+const loadThreadPurge = createLazyRuntimeModule(() => import("./src/thread-purge-runtime.js"));
 const loadPluginState = createLazyRuntimeModule(
   () => import("openclaw/plugin-sdk/plugin-state-runtime"),
 );
@@ -207,6 +208,14 @@ export default definePluginEntry({
     const bindingStore = createLazyCodexAppServerBindingStore(
       lazyBindingStateStore,
       lazyManagedThreadStateStore,
+    );
+    api.registerGatewayMethod(
+      "codex.threads.purge",
+      async (options) => {
+        const { handleCodexThreadPurge } = await loadThreadPurge();
+        await handleCodexThreadPurge(options, bindingStore);
+      },
+      { scope: "operator.admin" },
     );
     registerCodexCliMetadata(api);
     const { resolveCodexSupervisionAppServerRuntimeOptions } = createCodexAppServerConfig(

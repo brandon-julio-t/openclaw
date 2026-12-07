@@ -14,6 +14,7 @@ export const CODEX_CONTROL_METHODS = {
   readThread: "thread/read",
   rateLimits: "account/rateLimits/read",
   archiveThread: "thread/archive",
+  deleteThread: "thread/delete",
   renameThread: "thread/name/set",
   resumeThread: "thread/resume",
   review: "review/start",
