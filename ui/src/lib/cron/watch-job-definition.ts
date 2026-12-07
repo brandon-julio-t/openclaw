@@ -3,7 +3,7 @@ import type { CronJob, CronRunResult } from "../../api/types.ts";
 import type { ApplicationGateway } from "../../app/gateway.ts";
 import { formatUiError } from "../format-error.ts";
 import { canCallGatewayMethod } from "../gateway-methods.ts";
-import { canManageCronJob } from "./human-owner.ts";
+import { canManageCronJob, canReadCronJobs } from "./human-owner.ts";
 import { getCronInventory, isCronInventoryInvalidation } from "./inventory-connection.ts";
 import { patchCronJobDefinition } from "./job-definition.ts";
 
@@ -33,9 +33,7 @@ export function watchCronJobDefinition(
   let active = true;
   let awaitingWriteReconciliation = false;
   const clientForRead = () =>
-    canCallGatewayMethod(gateway.snapshot, "cron.get", "operator.read", {
-      requireAdvertisement: false,
-    })
+    canReadCronJobs(gateway.snapshot, "cron.get", { requireAdvertisement: false })
       ? gateway.snapshot.client
       : null;
   let client = clientForRead();

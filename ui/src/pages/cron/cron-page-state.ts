@@ -2,7 +2,7 @@ import { createSignal, onSettled } from "solid-js";
 import { cronRunEntryMatchesLink } from "../../../../src/cron/run-link.js";
 import type { CronJob, CronRunLogEntry } from "../../api/types.ts";
 import type { ApplicationContext } from "../../app/context.ts";
-import { hasOperatorReadAccess, readGatewayOperatorAccess } from "../../app/operator-access.ts";
+import { hasOperatorCronReadAccess, readGatewayOperatorAccess } from "../../app/operator-access.ts";
 import { showConfirmDialog } from "../../components/confirm-dialog.ts";
 import { registerCronEnglish } from "../../i18n/locales/en-cron.ts";
 import { watchAgentScope } from "../../lib/agents/index.ts";
@@ -181,7 +181,7 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
       if (snapshot.phase === "connected" && !canManageCron()) {
         deliveryDirectory.clear();
       }
-      if (snapshot.phase === "connected" && !hasOperatorReadAccess(snapshot.hello?.auth ?? null)) {
+      if (snapshot.phase === "connected" && !hasOperatorCronReadAccess(snapshot.hello?.auth)) {
         resetGatewayState(snapshot);
         cron.cronJobsError = formatMissingOperatorReadScopeMessage("scheduled tasks");
       }
@@ -286,7 +286,7 @@ export function createCronPage(context: () => ApplicationContext, host: () => HT
       host().isConnected &&
       cron === current &&
       isGatewayAvailable(context().gateway.snapshot) &&
-      hasOperatorReadAccess(context().gateway.snapshot.hello?.auth ?? null) &&
+      hasOperatorCronReadAccess(context().gateway.snapshot.hello?.auth) &&
       document.visibilityState !== "hidden"
     );
   }

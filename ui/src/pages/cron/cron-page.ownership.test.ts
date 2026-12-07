@@ -117,3 +117,22 @@ it("tells the Shared owner apart from a person with the same name", async () => 
     ),
   );
 });
+
+it("lists an automation owner's jobs without general Gateway reads", async () => {
+  const own = { ...scheduledJob("own"), ownerProfileId: "alice" };
+  const request = cronRpc({ "cron.list": () => cronListResponse([own]) });
+  const hello = operatorHello(["operator.cron", "operator.sessions.write"]);
+  const client = { request, auth: hello.auth } as unknown as GatewayBrowserClient;
+  const gateway = createGateway(client, true);
+  gateway.emitSnapshot({
+    hello,
+    selfUser: { id: "alice", identity: { type: "profile", id: "alice" } },
+  });
+  const page = createPage(createContext(gateway), { render: true });
+  mounted.push(page);
+  await waitForCronPage(() => expect(page.cron.cronJobs.map((job) => job.id)).toEqual(["own"]));
+  expect(page.cron.cronJobsError).toBeNull();
+  expect(page.cron.cronError).toBeNull();
+  // Scheduler status stays a global read; the owner's page does not ask for it.
+  expect(request.mock.calls.map(([method]) => method)).not.toContain("cron.status");
+});

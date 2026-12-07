@@ -16,6 +16,7 @@ function hasOperatorScope(
   auth: OperatorAuth,
   requestedScope:
     | "operator.read"
+    | "operator.cron"
     | "operator.sessions.read"
     | "operator.write"
     | "operator.admin"
@@ -57,6 +58,11 @@ export function hasOperatorWriteAccess(auth: OperatorAuth): boolean {
 
 export function hasOperatorReadAccess(auth: OperatorAuth): boolean {
   return hasOperatorScope(auth, "operator.read", true);
+}
+
+/** Automation owners read their own automations; the Gateway narrows what they see. */
+export function hasOperatorCronReadAccess(auth: OperatorAuth = null): boolean {
+  return hasOperatorReadAccess(auth) || hasOperatorScope(auth, "operator.cron", false);
 }
 
 export function hasOperatorAdminAccess(auth: OperatorAuth): boolean {

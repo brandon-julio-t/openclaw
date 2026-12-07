@@ -32,6 +32,7 @@ import {
 import { createPluginRuntimeCapabilityLease } from "../../plugins/capability-lease.js";
 import { createPluginServiceCronGetter } from "../../plugins/service-cron.js";
 import { prepareUserProfileCatalog } from "../../state/user-profile-list.js";
+import { ensureProfileForEmail } from "../../state/user-profiles.js";
 import { createTestGatewayScheduler } from "../../test-utils/gateway-scheduler-clock.js";
 import { withOpenClawTestState } from "../../test-utils/openclaw-test-state.js";
 import { createAgentRuntimeApprovalAuthorityValidator } from "../agent-runtime-approval-authority.js";
@@ -44,7 +45,11 @@ import { createDirectChatContext } from "../server-chat.agent-events.test-helper
 import { dispatchGatewayRequestInProcess } from "../server-in-process-dispatch.js";
 import { handleGatewayRequest } from "../server-methods.js";
 import { createSyntheticPluginRuntimeClient } from "../server-plugin-runtime-client.js";
-import { roleClient, rolePolicyConfig } from "../session-sharing.test-utils.js";
+import {
+  roleClient,
+  rolePolicyConfig,
+  sharingPolicyClient,
+} from "../session-sharing.test-utils.js";
 import { cronHandlers } from "./cron.js";
 import type { GatewayClient, RespondFn } from "./types.js";
 
@@ -667,6 +672,73 @@ it.each([true, false])("transfers an automation without changing enabled=%s", as
         );
         expect((await invoke("cron.remove", { id: job.id }, undefined, undefined, bob))[0]).toBe(
           true,
+        );
+      } finally {
+        cron.stop();
+        await fixture.scheduler.stop();
+      }
+    },
+  );
+});
+
+it("lets an operator.cron owner read only their own automations without operator.read", async () => {
+  await withOpenClawTestState(
+    { scenario: "minimal", prepareProfileCatalog: true },
+    async (state) => {
+      setRuntimeConfigSnapshot({});
+      using _ = { [Symbol.dispose]: (await prepareUserProfileCatalog()).release };
+      const scopes = ["operator.cron", "operator.sessions.write"];
+      const aliceId = ensureProfileForEmail("owner-alice@example.test").id;
+      const bobId = ensureProfileForEmail("owner-bob@example.test").id;
+      const alice = sharingPolicyClient({ user: aliceId, scopes });
+      const reader = sharingPolicyClient({ user: bobId, scopes: ["operator.read"] });
+      const fixture = createPolicyFixture(state.path("cron", "jobs.json"));
+      const { cron, invoke } = fixture;
+      try {
+        await cron.start();
+        const own = await cron.add(
+          { ...jobInput, name: "alice task" },
+          { createdActor: { type: "human", source: "profile", id: aliceId } },
+        );
+        const foreign = await cron.add(
+          { ...jobInput, name: "bob task" },
+          { createdActor: { type: "human", source: "profile", id: bobId } },
+        );
+        const unowned = await cron.add({ ...jobInput, name: "operator task" });
+        for (const id of [own.id, foreign.id]) {
+          const ran = await invoke("cron.run", { id, mode: "force", waitTimeoutMs: 10_000 });
+          expect(ran[0], ran[2]?.message).toBe(true);
+        }
+        const as = (client: GatewayClient, method: string, params: Record<string, unknown>) =>
+          invoke(method, params, undefined, undefined, client);
+
+        const listed = await as(alice, "cron.list", { includeDisabled: true });
+        expect(listed[0], listed[2]?.message).toBe(true);
+        expect((listed[1] as { jobs: { id: string }[] }).jobs.map((job) => job.id)).toEqual([
+          own.id,
+        ]);
+        const got = await as(alice, "cron.get", { id: own.id });
+        expect(got[0], got[2]?.message).toBe(true);
+        expect(got[1]).toMatchObject({ id: own.id, ownerProfileId: aliceId });
+        const runs = await as(alice, "cron.runs", { id: own.id });
+        expect(runs[0], runs[2]?.message).toBe(true);
+        expect((runs[1] as { entries: unknown[] }).entries.length).toBeGreaterThan(0);
+        const allRuns = await as(alice, "cron.runs", { scope: "all" });
+        expect(allRuns[0], allRuns[2]?.message).toBe(true);
+        const allEntries = (allRuns[1] as { entries: { jobId: string }[] }).entries;
+        expect(allEntries.length).toBeGreaterThan(0);
+        expect(allEntries.every((entry) => entry.jobId === own.id)).toBe(true);
+        for (const id of [foreign.id, unowned.id]) {
+          expectDenied(await as(alice, "cron.get", { id }), "not found");
+          expectDenied(await as(alice, "cron.runs", { id }), "not found");
+        }
+        // Global scheduler status stays an operator.read capability.
+        expectDenied(await as(alice, "cron.status", {}), "missing scope: operator.read");
+
+        const all = await as(reader, "cron.list", { includeDisabled: true });
+        expect(all[0], all[2]?.message).toBe(true);
+        expect((all[1] as { jobs: { id: string }[] }).jobs.map((job) => job.id).toSorted()).toEqual(
+          [own.id, foreign.id, unowned.id].toSorted(),
         );
       } finally {
         cron.stop();

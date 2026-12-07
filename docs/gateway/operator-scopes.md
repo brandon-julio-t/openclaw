@@ -57,11 +57,13 @@ includes both capabilities. Read-only and session-only scopes do not imply
 `operator.cron`.
 
 The agent runtime supplies the authenticated conversation boundary. An authenticated
-human with `operator.cron` can also edit, pause, run, or delete their own automations
-in the Control UI. The Gateway checks the stored human owner again when the change
-is committed. Other people's automations remain read-only; global creation and
-administration still require `operator.admin`. Global scheduler status requires
-`operator.read`.
+human with `operator.cron` can also list, open, edit, pause, run, or delete their own
+automations in the Control UI. Without `operator.read`, the automation list and details
+show only automations they own or have been offered, and run history only their own.
+The Gateway checks the stored human owner again when a change is committed. With
+`operator.read`, other people's automations are visible but remain read-only; global
+creation and administration still require `operator.admin`. Global scheduler status
+requires `operator.read`.
 
 Fresh authenticated admin chat turns from the Control UI or a native app UI can
 manage automations across conversations. Native UI identity alone is insufficient:

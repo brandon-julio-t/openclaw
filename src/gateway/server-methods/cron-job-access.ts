@@ -24,6 +24,7 @@ import {
   cronTransferRecipient,
   isHumanCronJobOwner,
   isHumanCronMutation,
+  readsOnlyOwnedCronJobs,
 } from "./cron-human-owner.js";
 import { requiresExplicitAgentRuntimeToolsAllow } from "./cron-input-validation.js";
 import { createCronSessionVisibility, cronJobIsVisible } from "./cron-visibility.js";
@@ -237,6 +238,9 @@ export function scopedCronJobHandler<P extends CronJobIdParams>(
     if (
       !job ||
       (isHumanCronMutation(method) && !canHumanManageCronJob(client, job)) ||
+      (readsOnlyOwnedCronJobs(client) &&
+        !isHumanCronJobOwner(client, job) &&
+        !cronTransferRecipient(client, job)) ||
       (scope.checkVisibility &&
         !personalRead &&
         !(method === "cron.get" && cronTransferRecipient(client, job)) &&

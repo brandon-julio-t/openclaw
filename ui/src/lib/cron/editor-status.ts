@@ -1,6 +1,7 @@
 import { createDeferredCore, type Deferred } from "../../../../src/shared/deferred.js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import type { CronJob } from "../../api/types.ts";
+import { hasOperatorReadAccess } from "../../app/operator-access.ts";
 import { formatUiError } from "../format-error.ts";
 import {
   formatMissingOperatorReadScopeMessage,
@@ -86,6 +87,10 @@ export async function loadCronStatus(
       )
     : Promise.resolve();
   try {
+    // Scheduler status is a global read; an automation owner without it still refreshes their job.
+    if (!hasOperatorReadAccess(client.auth)) {
+      return;
+    }
     const res = await readCronStatus(client);
     if (isCurrent()) {
       state.cronStatus = res;

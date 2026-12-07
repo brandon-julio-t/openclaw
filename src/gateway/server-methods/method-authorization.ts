@@ -188,6 +188,13 @@ export function authorizeGatewayMethod(
     if (isHumanCronMutation(method) && isDirectCronOwnerClient(client)) {
       return { error: null };
     }
+    // The handlers narrow these reads to the caller's own automations.
+    if (
+      (method === "cron.list" || method === "cron.get" || method === "cron.runs") &&
+      isDirectCronOwnerClient(client)
+    ) {
+      return { error: null };
+    }
     // A configured channel owner's automation management runs without operator.admin; its
     // one-use grant, bound to this method and run, is the admitted authority instead.
     const runtimeIdentity = client.internal?.agentRuntimeIdentity;

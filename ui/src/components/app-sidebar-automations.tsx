@@ -7,11 +7,11 @@ import { registerCronEnglish } from "../i18n/locales/en-cron.ts";
 import { hasMissedCronDelivery } from "../lib/cron-status.ts";
 import { automationGroups } from "../lib/cron/automation-groups.ts";
 import { automationsFilter } from "../lib/cron/automations-filter.ts";
+import { canReadCronJobs } from "../lib/cron/human-owner.ts";
 import { isCronInventoryInvalidation } from "../lib/cron/inventory-connection.ts";
 import { readCronInventory } from "../lib/cron/inventory.ts";
 import { formatUiError } from "../lib/format-error.ts";
 import { createCompactMsFormatter, createMsFormatter } from "../lib/format.ts";
-import { canCallGatewayMethod } from "../lib/gateway-methods.ts";
 import { handleNavigationClick } from "../lib/navigation-click.ts";
 import { formatCronCadence } from "../lib/presenter.ts";
 import { projectGateway } from "../lib/reactive/application.ts";
@@ -90,7 +90,7 @@ export function createCronInventory(agentId: () => string | null = () => null) {
     gateway.revision();
     const scope = agentId();
     const snapshot = app.gateway.snapshot;
-    if (!snapshot.client || !canCallGatewayMethod(snapshot, "cron.list", "operator.read")) {
+    if (!snapshot.client || !canReadCronJobs(snapshot, "cron.list")) {
       return { jobs: [], error: null };
     }
     // The inventory refuses reads for a hidden tab. Keep the rows it showed; returning reads again.

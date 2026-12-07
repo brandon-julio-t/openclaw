@@ -2,6 +2,7 @@ import { operatorScopeSatisfied } from "../../../../src/shared/operator-scope-co
 import type { CronJob } from "../../api/types.ts";
 import type { ApplicationContext } from "../../app/context.ts";
 import { readGatewayOperatorAccess } from "../../app/operator-access.ts";
+import { canCallGatewayMethod } from "../gateway-methods.ts";
 import { profileDirectory } from "../profile-directory.ts";
 
 export function canManageCronJob(
@@ -20,5 +21,17 @@ export function canManageCronJob(
     identity?.type === "profile" &&
     (directory.get(ownerId)?.id ?? ownerId) === identity.id &&
     operatorScopeSatisfied("operator.cron", snapshot.hello?.auth?.scopes ?? []),
+  );
+}
+
+/** Automation owners read their own automations without general Gateway reads. */
+export function canReadCronJobs(
+  snapshot: ApplicationContext["gateway"]["snapshot"],
+  method: "cron.list" | "cron.get",
+  options?: { requireAdvertisement?: boolean },
+): boolean {
+  return (
+    canCallGatewayMethod(snapshot, method, "operator.read", options) ||
+    canCallGatewayMethod(snapshot, method, "operator.cron", options)
   );
 }

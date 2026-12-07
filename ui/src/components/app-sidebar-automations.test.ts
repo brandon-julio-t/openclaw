@@ -53,6 +53,20 @@ it("lists every automation, past the first page of the inventory", async () => {
   );
 });
 
+it("lists an automation owner's automations without general Gateway reads", async () => {
+  const gateway = createGatewayHarness({} as GatewayBrowserClient);
+  gateway.publish({
+    hello: gatewayHelloForMethods(["cron.list"], ["operator.cron", "operator.sessions.write"]),
+  });
+  const context = createContext(gateway.gateway, createSessionsHarness("main", []).sessions);
+  const { sidebar } = await mountSidebarContext(context);
+  Object.assign(sidebar, { connected: true, navigationView: "automations" });
+  await sidebar.updateComplete;
+  await waitForSolid(() =>
+    expect(sidebar.querySelectorAll(".sidebar-automations a[href*='?job=']")).toHaveLength(250),
+  );
+});
+
 it("keeps a failed compact inventory reachable and retries its own read", async () => {
   inventory.read.mockRejectedValueOnce(new Error("Compact inventory unavailable"));
   const gateway = createGatewayHarness({} as GatewayBrowserClient);

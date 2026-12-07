@@ -40,6 +40,14 @@ export function isDirectCronOwnerClient(client: GatewayClient | null | undefined
   );
 }
 
+/** Without general reads, a direct owner reads only automations they own or are offered. */
+export function readsOnlyOwnedCronJobs(client: GatewayClient | null | undefined): boolean {
+  return (
+    isDirectCronOwnerClient(client) &&
+    !operatorScopeSatisfied("operator.read", client?.connect?.scopes ?? [])
+  );
+}
+
 export function isHumanCronJobOwner(
   client: GatewayClient | null | undefined,
   job: CronJob,
