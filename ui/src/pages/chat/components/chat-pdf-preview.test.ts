@@ -366,15 +366,17 @@ it.each(["notification", "content"] as const)(
     await waitForSolid(() => expect(fetchMock).toHaveBeenCalledOnce());
 
     for (let round = 0; round < 5; round += 1) {
+      const previousResolutionCount = resolveSource.mock.calls.length;
       if (trigger === "notification") {
         notify();
       } else {
         panel.content = { ...panel.content };
         await panel.updateComplete;
       }
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await waitForSolid(() =>
+        expect(resolveSource.mock.calls.length).toBeGreaterThan(previousResolutionCount),
+      );
     }
-    await waitForSolid(() => expect(resolveSource.mock.calls.length).toBeGreaterThan(1));
     expect(fetchMock).toHaveBeenCalledOnce();
   },
 );
