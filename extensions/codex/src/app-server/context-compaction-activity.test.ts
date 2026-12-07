@@ -3,15 +3,23 @@ import { persistCodexContextCompactionActivity } from "./context-compaction-acti
 
 const appendMessage = vi.hoisted(() => vi.fn());
 const publishUpdate = vi.hoisted(() => vi.fn());
+const appendCompaction = vi.hoisted(() => vi.fn());
 
 vi.mock("openclaw/plugin-sdk/session-transcript-runtime", () => ({
   appendSessionTranscriptMessageByIdentity: appendMessage,
   publishSessionTranscriptUpdateByIdentity: publishUpdate,
 }));
 
+vi.mock("openclaw/plugin-sdk/agent-sessions", () => ({
+  SessionManager: {
+    openBoundedAsync: async () => ({ appendCompactionAsync: appendCompaction }),
+  },
+}));
+
 beforeEach(() => {
   appendMessage.mockReset();
   publishUpdate.mockReset();
+  appendCompaction.mockReset();
 });
 
 describe("persistCodexContextCompactionActivity", () => {
@@ -61,6 +69,8 @@ describe("persistCodexContextCompactionActivity", () => {
       },
     });
     expect(publishUpdate).toHaveBeenCalledOnce();
+    expect(appendCompaction).toHaveBeenCalledOnce();
+    expect(appendCompaction.mock.calls[0]?.[1]).toBe("activity-message");
     expect(publishUpdate.mock.calls[0]?.[0]).toMatchObject({
       update: {
         messageId: "activity-message",
