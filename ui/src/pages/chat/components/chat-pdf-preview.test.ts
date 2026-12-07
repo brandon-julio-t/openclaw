@@ -347,6 +347,38 @@ it.each(["unchanged", "changed", "failed", "identity", "oversized"] as const)(
   },
 );
 
+it.each(["notification", "content"] as const)(
+  "reads a resolved PDF once while its source is unchanged: %s",
+  async (trigger) => {
+    stubObjectUrls();
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response("%PDF-1.7 managed"));
+    vi.stubGlobal("fetch", fetchMock);
+    let notify = () => {};
+    const resolveSource = vi.fn((onSourceChange: () => void) => {
+      notify = onSourceChange;
+      return { status: "ready" as const, src: source, sizeBytes: 16 };
+    });
+    const panel = await mountAttachment({
+      src: undefined,
+      sourceIdentity: "attachment:brief",
+      resolveSource,
+    });
+    await waitForSolid(() => expect(fetchMock).toHaveBeenCalledOnce());
+
+    for (let round = 0; round < 5; round += 1) {
+      if (trigger === "notification") {
+        notify();
+      } else {
+        panel.content = { ...panel.content };
+        await panel.updateComplete;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await waitForSolid(() => expect(resolveSource.mock.calls.length).toBeGreaterThan(1));
+    expect(fetchMock).toHaveBeenCalledOnce();
+  },
+);
+
 it("previews a local Blob without bypassing the file download owner", async () => {
   const urls = stubObjectUrls();
   const fetcher = vi.fn<typeof fetch>();

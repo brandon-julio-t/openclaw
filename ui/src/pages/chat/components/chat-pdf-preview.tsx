@@ -54,6 +54,9 @@ export function ChatPdfPreview(props: {
       ] as const,
     { equals: (before, next) => before.every((value, index) => Object.is(value, next[index])) },
   );
+  // Parent models re-evaluate on every media notification; read again only for a new grant.
+  const sourceUrl = createMemo(() => props.src);
+  const sourceFile = createMemo(() => props.file);
   const unavailable = () => (
     <div class="sidebar-attachment-preview__unavailable" role="alert">
       {t("chat.attachments.previewUnavailable")}
@@ -90,8 +93,8 @@ export function ChatPdfPreview(props: {
     }
     const result = createMemo<{ ok: true; bytes: ArrayBuffer } | { ok: false; cause: unknown }>(
       async () => {
-        const src = props.src;
-        const file = props.file;
+        const src = sourceUrl();
+        const file = sourceFile();
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), PDF_PREVIEW_TIMEOUT_MS);
         // This cleanup belongs to the tracked read, so replacement aborts transport immediately.
