@@ -1,5 +1,7 @@
 import {
   AgentHarnessPreflightError,
+  embeddedAgentLog,
+  formatErrorMessage,
   type AgentHarnessSessionDeletionMutation,
   type AgentHarnessSessionDeletionParams,
   type AgentHarness,
@@ -88,13 +90,18 @@ export async function withCodexAppServerSessionContextReset<T>(
   return withCodexAppServerSessionDeletion(bindingStore, { ...params, sessionId }, run);
 }
 
+/** Deletes one native thread from the Codex home that the deleted session's binding used. */
+export type CodexDeletedSessionThreadRemoval = (threadId: string) => Promise<void>;
+
 /** Prepare exact binding deletion before the session owner commits either database. */
 export async function withCodexAppServerSessionDeletion<T>(
   bindingStore: CodexAppServerBindingStore,
   params: AgentHarnessSessionDeletionParams,
   run: (mutation: AgentHarnessSessionDeletionMutation) => Promise<T>,
+  deleteThread?: CodexDeletedSessionThreadRemoval,
 ): Promise<T> {
   const { assertCurrent } = params;
+  let deletedSessionThreadId: string | undefined;
   const identity = {
     kind: "session" as const,
     agentId: params.agentId,
@@ -148,6 +155,16 @@ export async function withCodexAppServerSessionDeletion<T>(
             assertCurrent();
             await rollbackInitialization();
           }
+          // Codex keeps a rollout until its thread is deleted. Supervised threads belong to
+          // the user's Codex home and incognito threads are ephemeral, so neither has one here.
+          if (
+            committed &&
+            binding &&
+            binding.connectionScope !== "supervision" &&
+            !isIncognitoSessionKey(params.sessionKey)
+          ) {
+            deletedSessionThreadId = binding.threadId;
+          }
           // An artifact publication failure after COMMIT still ends this subscription;
           // only the session owner's transaction rollback may restore the binding.
           if (committed && binding && clientLease) {
@@ -181,7 +198,38 @@ export async function withCodexAppServerSessionDeletion<T>(
         }
       }
     });
-  return params.initialization ? await bindingStore.withThreadArchiveFence(remove) : await remove();
+  const result = params.initialization
+    ? await bindingStore.withThreadArchiveFence(remove)
+    : await remove();
+  if (deleteThread && deletedSessionThreadId) {
+    await deleteOwnerlessCodexThread(bindingStore, deletedSessionThreadId, deleteThread);
+  }
+  return result;
+}
+
+/** Runs after the binding fence closes, so a slow app-server start never holds it. */
+async function deleteOwnerlessCodexThread(
+  bindingStore: CodexAppServerBindingStore,
+  threadId: string,
+  deleteThread: CodexDeletedSessionThreadRemoval,
+): Promise<void> {
+  try {
+    await withCodexAppServerThreadMutation(threadId, async () => {
+      if (!(await bindingStore.hasOtherThreadOwner(threadId))) {
+        await deleteThread(threadId);
+      }
+    });
+  } catch (error) {
+    const message = formatErrorMessage(error).toLowerCase();
+    if (message.includes("no rollout found") || message.includes("thread not found")) {
+      return;
+    }
+    // The session is already gone; a kept rollout only costs disk until a later delete.
+    embeddedAgentLog.warn("failed to delete the Codex thread of a deleted session", {
+      threadId,
+      error,
+    });
+  }
 }
 
 /** Retire binding and native subscription under the same generation/physical-client ownership fence. */

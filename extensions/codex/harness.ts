@@ -6,6 +6,7 @@ import type {
   AgentHarnessNativeCompactionParams,
   ContextEngineHostCapability,
 } from "openclaw/plugin-sdk/agent-harness-runtime";
+import { resolveAgentDir } from "openclaw/plugin-sdk/agent-scope-runtime";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
 import { createLazyRuntimeModule } from "openclaw/plugin-sdk/lazy-runtime";
 import { resolvePluginConfigObject } from "openclaw/plugin-sdk/plugin-config-runtime";
@@ -35,6 +36,8 @@ const loadRuntimeArtifactConnection = createLazyRuntimeModule(
   () => import("./src/app-server/runtime-artifact-connection.js"),
 );
 const loadAppServerConfig = createLazyRuntimeModule(() => import("./src/app-server/config.js"));
+const loadCommandRpc = createLazyRuntimeModule(() => import("./src/command-rpc.js"));
+const loadCapabilities = createLazyRuntimeModule(() => import("./src/app-server/capabilities.js"));
 const loadUsage = createLazyRuntimeModule(() => import("./src/app-server/usage.js"));
 const loadModelCatalog = createLazyRuntimeModule(() => import("./src/app-server/model-catalog.js"));
 const loadEffectiveMcpCatalog = createLazyRuntimeModule(
@@ -186,6 +189,25 @@ export function createCodexAppServerAgentHarness(
     resolvePluginConfigObject(config, "codex") ??
     options.resolvePluginConfig?.() ??
     options.pluginConfig;
+  const deleteAgentHomeThread = async (agentId: string, threadId: string) => {
+    const config = options.resolveConfig?.();
+    const [
+      { readCodexPluginConfig, resolveCodexAppServerRuntimeOptions },
+      { codexControlRequest },
+      { CODEX_CONTROL_METHODS },
+    ] = await Promise.all([loadAppServerConfig(), loadCommandRpc(), loadCapabilities()]);
+    const pluginConfig = readCodexPluginConfig(resolveAttemptPluginConfig(config));
+    // A user-home connection shares its threads with the person's own Codex clients.
+    if (resolveCodexAppServerRuntimeOptions({ pluginConfig }).start.homeScope === "user") {
+      return;
+    }
+    await codexControlRequest(
+      pluginConfig,
+      CODEX_CONTROL_METHODS.deleteThread,
+      { threadId },
+      { config, agentId, agentDir: resolveAgentDir(config ?? {}, agentId), authProfileId: null },
+    );
+  };
   const resolveIsolatedCompletionRuntime: NonNullable<
     AgentHarnessV3["resolveIsolatedCompletionRuntime"]
   > = () => "self";
@@ -576,7 +598,9 @@ export function createCodexAppServerAgentHarness(
     withSessionDeletion: async (params, run) => {
       const { withCodexAppServerSessionDeletion } = await loadSessionRetirement();
       params.assertCurrent();
-      return withCodexAppServerSessionDeletion(options.bindingStore, params, run);
+      return withCodexAppServerSessionDeletion(options.bindingStore, params, run, (threadId) =>
+        deleteAgentHomeThread(params.agentId, threadId),
+      );
     },
     withSessionContextReset: async (params, run) => {
       const { withCodexAppServerSessionContextReset } = await loadSessionRetirement();

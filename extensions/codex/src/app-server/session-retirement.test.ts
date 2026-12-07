@@ -314,3 +314,73 @@ it("unsubscribes an incognito thread without an idle registry entry", async () =
   expect(f.store.read(incognito)).toBeUndefined();
   f.expectUnsubscribe();
 });
+
+it("deletes a deleted session's native thread after releasing it, so Codex keeps no rollout", async () => {
+  const f = await fixture();
+  const deleteThread = vi.fn(async (_threadId: string) => {
+    expect(hasLiveThread(f.client, f.binding.threadId)).toBe(false);
+  });
+
+  await withSessionDeletion(
+    f.store,
+    { ...session, assertCurrent: () => {} },
+    async (mutation) => mutation.commit(),
+    deleteThread,
+  );
+
+  f.expectUnsubscribe();
+  expect(deleteThread).toHaveBeenCalledExactlyOnceWith(f.binding.threadId);
+});
+
+it("keeps the native thread while another session still owns it", async () => {
+  const f = await fixture(withSessionDeletion, session, false);
+  const sibling = { ...session, sessionKey: "agent:main:dashboard:sibling", sessionId: "sibling" };
+  await f.seed(sibling);
+  const deleteThread = vi.fn(async (_threadId: string) => {});
+
+  await withSessionDeletion(
+    f.store,
+    { ...session, assertCurrent: () => {} },
+    async (mutation) => mutation.commit(),
+    deleteThread,
+  );
+
+  expect(f.store.read(sibling)).toEqual(f.binding);
+  expect(deleteThread).not.toHaveBeenCalled();
+});
+
+it("keeps the native thread when the session deletion does not commit", async () => {
+  const f = await fixture(withSessionDeletion, session, false);
+  const deleteThread = vi.fn(async (_threadId: string) => {});
+
+  await expect(
+    withSessionDeletion(
+      f.store,
+      { ...session, assertCurrent: () => {} },
+      async () => {
+        throw new Error("session row changed");
+      },
+      deleteThread,
+    ),
+  ).rejects.toThrow("session row changed");
+
+  expect(f.store.read(session)).toEqual(f.binding);
+  expect(deleteThread).not.toHaveBeenCalled();
+});
+
+it("finishes the session deletion when Codex cannot delete its thread", async () => {
+  const f = await fixture(withSessionDeletion, session, false);
+  const deleteThread = vi.fn(async (_threadId: string) => {
+    throw new Error("app-server unavailable");
+  });
+
+  await withSessionDeletion(
+    f.store,
+    { ...session, assertCurrent: () => {} },
+    async (mutation) => mutation.commit(),
+    deleteThread,
+  );
+
+  expect(f.store.read(session)).toBeUndefined();
+  expect(deleteThread).toHaveBeenCalledOnce();
+});
