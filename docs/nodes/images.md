@@ -79,6 +79,7 @@ image destinations retain their URL punctuation.
   - `{{AttachmentDir}}` — directory containing the local path.
   - `{{AttachmentIndex}}` — zero-based source fact index.
 - When a per-session Docker sandbox is enabled, inbound media is copied into the sandbox workspace and the attachment path/reference is rewritten to a sandbox-relative path like `media/inbound/<filename>`.
+- Without a sandbox, every session of an agent shares its workspace, so inbound media is copied into that session's own directory under `~/.openclaw/media/session-inputs/` instead, and the attachment path is rewritten to that absolute path. Other sessions' turns don't find it in the workspace. `attachments.ttlHours` removes these copies with the rest of the stored media; the media store itself is still shared across sessions and agents ([#19330](https://github.com/openclaw/openclaw/issues/19330)).
 - `{{MediaPath}}`, `{{MediaUrl}}`, `{{MediaType}}`, and `{{MediaDir}}` remain deprecated compatibility aliases for the `{{Attachment*}}` names that replaced them in 2026.8.1. Their approved `removeAfter` date is 2026-10-01, gated on a clean published-plugin artifact sweep; migrate before then. See [Media legacy projection](/plugins/sdk-migration/compatibility-policy#media-legacy-projection).
 - Media understanding (configured via `tools.media.*` or shared `tools.media.models`) runs before templating and can insert `[Image]`, `[Audio]`, and `[Video]` blocks into `Body`.
   - Audio sets `{{Transcript}}` and uses the transcript for command parsing so slash commands still work.

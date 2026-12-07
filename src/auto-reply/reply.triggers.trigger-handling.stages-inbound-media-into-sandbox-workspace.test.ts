@@ -54,6 +54,8 @@ type StageParams = Parameters<typeof stageSandboxMedia>[0];
 type MediaContexts = Pick<StageParams, "ctx" | "sessionCtx">;
 type StageOverrides = Partial<Omit<StageParams, "ctx" | "sessionCtx">>;
 const DEFAULT_SESSION_KEY = "agent:main:main";
+const sessionInputsDir = (key: string) =>
+  join(CONFIG_DIR, "media", "session-inputs", slugifySessionKey(key));
 
 async function setupSandboxWorkspace(home: string) {
   const cfg = createSandboxMediaStageConfig(home);
@@ -176,8 +178,14 @@ describe("stageSandboxMedia", () => {
     );
 
     const stagedPath = result.staged.get(0)!;
-    expect(ctx.media?.[0]).toMatchObject({ path: stagedPath, workspaceDir, staged: true });
+    const sessionDir = sessionInputsDir("global");
+    expect(ctx.media?.[0]).toMatchObject({
+      path: stagedPath,
+      workspaceDir: sessionDir,
+      staged: true,
+    });
     await expect(fs.readFile(stagedPath, "utf8")).resolves.toBe("image-bytes");
+    await fs.rm(sessionDir, { recursive: true, force: true });
   });
 
   it("maps a staged upload handle to its exact private input path", async ({ media: m }) => {
@@ -211,12 +219,14 @@ describe("stageSandboxMedia", () => {
     const result = await m.run({ ctx, sessionCtx });
 
     const stagedPath = ctx.media?.[0]?.path ?? "";
-    const stagedRelativePath = path.relative(workspaceDir, stagedPath).replaceAll(path.sep, "/");
+    const sessionDir = sessionInputsDir(DEFAULT_SESSION_KEY);
+    const stagedRelativePath = path.relative(sessionDir, stagedPath).replaceAll(path.sep, "/");
     expect(stagedRelativePath).toMatch(
       new RegExp(`^media/inbound/openclaw-staged-[0-9a-f-]+/input-${fileName}$`),
     );
     expect(result.staged).toEqual(new Map([[0, stagedPath]]));
-    expect(ctx.media?.[0]).toMatchObject({ path: stagedPath, workspaceDir });
+    expect(ctx.media?.[0]).toMatchObject({ path: stagedPath, workspaceDir: sessionDir });
+    await expect(fs.readdir(join(workspaceDir, "media", "inbound"))).resolves.toEqual([fileName]);
     expect(sessionCtx.media).toEqual(ctx.media);
     await expect(fs.readFile(stagedPath, "utf8")).resolves.toBe("host-image-bytes");
     await expect(fs.readFile(existingProjectFile, "utf8")).resolves.toBe("project-file");
@@ -227,6 +237,32 @@ describe("stageSandboxMedia", () => {
       ".gitignore",
       `input-${fileName}`,
     ]);
+    await fs.rm(sessionDir, { recursive: true, force: true });
+  });
+
+  it("keeps each session's host-staged input out of the workspace other sessions share", async ({
+    media: m,
+  }) => {
+    sandboxMocks.ensureSandboxWorkspaceForSession.mockResolvedValue(null);
+    const sessions = ["agent:main:line:direct:first", "agent:main:sms:direct:second"];
+    await m.inbound("label.png", "first-sender-label");
+    await m.inbound("other.png", "second-sender-photo");
+
+    const first = await m.stageMedia("media://inbound/label.png", { sessionKey: sessions[0] });
+    const second = await m.stageMedia("media://inbound/other.png", { sessionKey: sessions[1] });
+
+    const firstPath = first.result.staged.get(0)!;
+    const secondPath = second.result.staged.get(0)!;
+    // Each turn still reads its own input from the path it was given.
+    await expect(fs.readFile(firstPath, "utf8")).resolves.toBe("first-sender-label");
+    await expect(fs.readFile(secondPath, "utf8")).resolves.toBe("second-sender-photo");
+    expect(firstPath.startsWith(sessionInputsDir(sessions[0]) + path.sep)).toBe(true);
+    expect(secondPath.startsWith(sessionInputsDir(sessions[1]) + path.sep)).toBe(true);
+    // Nothing lands in the shared agent workspace for another session's turn to list.
+    await expectPathMissing(join(m.workspaceDir, "media", "inbound"));
+    for (const session of sessions) {
+      await fs.rm(sessionInputsDir(session), { recursive: true, force: true });
+    }
   });
 
   it("blocks remote paths outside the attachment roots before spawning", async ({ media: m }) => {
