@@ -25,6 +25,7 @@ export const databaseWorkerExtensionTestFiles = [
   "extensions/codex/src/app-server/run-attempt.unlisted-model.test.ts",
   "extensions/codex/src/app-server/run-attempt.native-authority.test.ts",
   "extensions/codex/src/app-server/transcript-mirror.user-idempotency.test.ts",
+  "extensions/codex/src/app-server/context-compaction-activity.boundary.test.ts",
   "extensions/slack/src/conversation-bindings.test.ts",
   "extensions/slack/src/fork.test.ts",
   "extensions/a2a/src/inbound.test.ts",
