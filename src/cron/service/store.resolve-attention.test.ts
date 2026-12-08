@@ -91,18 +91,16 @@ it("keeps a newer blocker than the one the operator saw", async () => {
 it("drops the resolved blocker from the next run's prompt", async () => {
   const { storePath, job } = await blockedJob(STORE_TEST_NOW - 5_000);
   const writer = await createView(storePath);
-  const prompt = async (current: CronJob) =>
-    (
-      await buildCronCommandBody({
-        job: { ...current, payload: { kind: "agentTurn", message: "Check the stock API." } },
-        cfg: {},
-        message: "Check the stock API.",
-        baseSessionKey: "cron:stock-api",
-        formattedTime: "2026-12-03T00:00:00Z",
-        timeLine: "Current time: 2026-12-03T00:00:00Z",
-      })
-    ).commandBody;
-  expect(await prompt(job)).toContain("Previous meaningful automation result");
+  const prompt = (current: CronJob) =>
+    buildCronCommandBody({
+      job: { ...current, payload: { kind: "agentTurn", message: "Check the stock API." } },
+      cfg: {},
+      message: "Check the stock API.",
+      baseSessionKey: "cron:stock-api",
+      formattedTime: "2026-12-03T00:00:00Z",
+      timeLine: "Current time: 2026-12-03T00:00:00Z",
+    }).commandBody;
+  expect(prompt(job)).toContain("Previous meaningful automation result");
 
   const resolved = await writer.cron.updateWithPrecondition(
     job.id,
@@ -110,6 +108,6 @@ it("drops the resolved blocker from the next run's prompt", async () => {
     () => undefined,
   );
 
-  expect(await prompt(resolved)).not.toContain("Previous meaningful automation result");
-  expect(await prompt(resolved)).not.toContain("API returned 500");
+  expect(prompt(resolved)).not.toContain("Previous meaningful automation result");
+  expect(prompt(resolved)).not.toContain("API returned 500");
 });
