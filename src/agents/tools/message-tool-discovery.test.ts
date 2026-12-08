@@ -78,12 +78,12 @@ function catalog(channels: PreparedMessageToolCatalog["channels"]): PreparedMess
   return { version: 1, channels, getChannel: (id) => channels.find((entry) => entry.id === id) };
 }
 function discover(params: MessageToolDiscoveryParams) {
-  const { actions, schema } = resolveMessageToolDiscovery(params);
+  const { actions, schema, channelActions } = resolveMessageToolDiscovery(params);
   return {
     actions,
     schema,
     properties: expectDefined(asOptionalRecord(schema.properties), "message schema properties"),
-    description: buildMessageToolDescription(actions),
+    description: buildMessageToolDescription(actions, channelActions),
   };
 }
 
@@ -271,6 +271,42 @@ describe("message tool discovery cache stability", () => {
     });
     expect(result.schema.properties.action).toMatchObject({ enum: ["edit", "read"] });
     expect(result.description).not.toContain("react");
+  });
+});
+
+describe("message tool description across channels", () => {
+  const slack = channel("slack", ["send", "react", "read", "member-info"]);
+  const whatsapp = channel("whatsapp", ["send", "react", "poll", "upload-file"]);
+  const bindings: OpenClawConfig["bindings"] = [
+    { agentId: "main", match: { channel: "slack" } },
+    { agentId: "main", match: { channel: "whatsapp" } },
+  ];
+
+  it.each([
+    { name: "a WhatsApp turn", currentChannelProvider: "whatsapp", isScheduledRun: false },
+    { name: "a scheduled run", currentChannelProvider: undefined, isScheduledRun: true },
+  ])("names the channels that support each channel-specific action in $name", (context) => {
+    const { actions, description } = discover({
+      cfg: { bindings },
+      agentId: "main",
+      ...context,
+      preparedMessageToolCatalog: catalog([slack, whatsapp]),
+    });
+    expect(actions).toEqual(expect.arrayContaining(["read", "member-info", "poll"]));
+    expect(description).toContain(
+      "Only some channels support: member-info, read (slack); poll, upload-file (whatsapp).",
+    );
+  });
+
+  it("keeps the single-channel description unchanged", () => {
+    const { description } = discover({
+      cfg: {},
+      currentChannelProvider: "whatsapp",
+      preparedMessageToolCatalog: catalog([whatsapp]),
+    });
+    expect(description).toBe(
+      "Send/manage channel messages. Supports actions: poll, react, send, upload-file.",
+    );
   });
 });
 

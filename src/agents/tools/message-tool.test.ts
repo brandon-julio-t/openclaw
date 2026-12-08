@@ -1843,6 +1843,31 @@ describe("message tool schema scoping", () => {
 });
 
 describe("message tool cross-channel schema", () => {
+  it("names the channel behind each channel-specific action in the assembled tool", () => {
+    registerPlugins(
+      createChannelPlugin({ id: "slack", actions: ["send", "react", "read", "member-info"] }),
+      createChannelPlugin({ id: "whatsapp", actions: ["send", "react", "poll", "upload-file"] }),
+    );
+
+    const tool = createMessageTool({
+      config: {
+        bindings: [
+          { agentId: "main", match: { channel: "slack" } },
+          { agentId: "main", match: { channel: "whatsapp" } },
+        ],
+      },
+      agentId: "main",
+      currentChannelProvider: "whatsapp",
+    });
+
+    expect(getActionEnum(getToolProperties(tool))).toEqual(
+      expect.arrayContaining(["member-info", "poll", "read", "upload-file"]),
+    );
+    expect(tool.description).toContain(
+      "Only some channels support: member-info, read (slack); poll, upload-file (whatsapp).",
+    );
+  });
+
   it("keeps cross-channel Telegram reactions available when emoji schema is metadata-only", () => {
     const signalPlugin = createChannelPlugin({ id: "signal", actions: ["send"] });
     const telegramPlugin = createChannelPlugin({
