@@ -59,6 +59,25 @@ describe("buildEmbeddedRunPayloads tool-error silence", () => {
     ).toHaveLength(0);
   });
 
+  it("suppresses a tool warning when the Codex harness reports authored silence", () => {
+    // The Codex app-server projection drops silent replies from assistantTexts, and
+    // terminal preparation passes no completed assistant, so the authored NO_REPLY
+    // reaches payloads only as the prepared terminal reply.
+    expect(
+      buildPayloads({
+        assistantTexts: [],
+        lastAssistant: undefined,
+        currentAssistant: null,
+        preparedTerminalReply: { text: "", terminalReply: { disposition: "silent" } },
+        lastToolError: {
+          toolName: "bash",
+          error: "ls: cannot access '/missing': No such file or directory",
+          mutatingAction: true,
+        },
+      }),
+    ).toHaveLength(0);
+  });
+
   it.each<{
     name: string;
     assistantTexts?: string[];

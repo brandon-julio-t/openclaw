@@ -488,6 +488,16 @@ export function buildEmbeddedRunPayloads(params: {
     textStart = segment.textEnd;
   }
   appendSegmentAnswer({ ...params, assistantTexts: params.assistantTexts.slice(textStart) });
+  // Some harnesses hand over authored silence only as the prepared terminal reply: the
+  // Codex app-server projection drops NO_REPLY from assistantTexts and terminal
+  // preparation passes no completed assistant, so the loop above never sees it.
+  if (
+    !hasIntentionalSilentFinal &&
+    !params.answerSegments?.length &&
+    params.preparedTerminalReply?.terminalReply.disposition === "silent"
+  ) {
+    hasIntentionalSilentFinal = true;
+  }
   // Native projections with no assistant text still deliver their committed reply.
   replyItems.push(...sourceReplyStateFor([...pendingAuthoredReplies]).replyItems);
   // A conversational NO_REPLY is an authored outcome, not a missing answer.
