@@ -129,16 +129,19 @@ function formatDeferredToolListing(deferredToolNames: ReadonlySet<string>): stri
     }
   }
   const collapsed = new Set<string>();
+  let shownLimit = Number.POSITIVE_INFINITY;
   const render = () => {
-    const listed = names.filter(
+    const uncollapsed = names.filter(
       (name) => ![...collapsed].some((prefix) => name.startsWith(prefix)),
     );
+    const listed = uncollapsed.slice(0, shownLimit);
+    const hidden = uncollapsed.length - listed.length;
     const counts = [...collapsed]
       .toSorted((left, right) => left.localeCompare(right))
       .map((prefix) => `${prefix}* (${groups.get(prefix)?.length ?? 0} tools)`);
     return [
       listed.length > 0
-        ? `Deferred searchable OpenClaw dynamic tools available: ${listed.join(", ")}.`
+        ? `Deferred searchable OpenClaw dynamic tools available: ${listed.join(", ")}${hidden > 0 ? `, and ${hidden} more` : ""}.`
         : undefined,
       counts.length > 0
         ? `More deferred searchable tools, grouped by MCP server prefix: ${counts.join(", ")}.`
@@ -156,6 +159,11 @@ function formatDeferredToolListing(deferredToolNames: ReadonlySet<string>): stri
       break;
     }
     collapsed.add(prefix);
+    listing = render();
+  }
+  // Still over budget with no server left to group: name what fits and count the rest.
+  while (listing.length > MAX_DEFERRED_TOOL_LISTING_CHARS && shownLimit > 0) {
+    shownLimit = Math.min(shownLimit, names.length) - 1;
     listing = render();
   }
   return listing;

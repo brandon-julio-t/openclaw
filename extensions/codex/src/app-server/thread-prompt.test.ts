@@ -370,4 +370,16 @@ describe("buildDeveloperInstructions deferred tool listing", () => {
       "More deferred searchable tools, grouped by MCP server prefix: openclaw.erp_hk__* (500 tools), openclaw.erp_sg__* (500 tools), openclaw.mail__* (200 tools).",
     ]);
   });
+
+  it("stays within budget when many deferred tools have no MCP server prefix", () => {
+    const dynamicTools = [
+      namespace(Array.from({ length: 600 }, (_, index) => tool(`plugin_tool_${index}`, {}, true))),
+    ];
+
+    const listing = listingOf(render({}, { dynamicTools })).join("\n");
+
+    expect(listing.length).toBeLessThanOrEqual(4_096);
+    expect(listing).toContain("openclaw.plugin_tool_0, ");
+    expect(listing).toMatch(/, and \d+ more\.$/u);
+  });
 });
