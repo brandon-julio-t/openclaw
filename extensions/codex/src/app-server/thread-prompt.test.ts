@@ -333,3 +333,38 @@ describe("buildDeveloperInstructions delivery-mode stability", () => {
     expect(instructions[2]).toBe(instructions[0]);
   });
 });
+
+describe("buildDeveloperInstructions deferred tool listing", () => {
+  const listingOf = (instructions: string) =>
+    instructions.split("\n").filter((line) => /deferred searchable/i.test(line));
+  const serverTools = (server: string, count: number) =>
+    Array.from({ length: count }, (_, index) => tool(`${server}__tool_${index}`, {}, true));
+
+  it("lists every deferred name when the listing is small", () => {
+    const dynamicTools = [namespace([tool("web_search", {}, true), ...serverTools("maps", 3)])];
+
+    expect(listingOf(render({}, { dynamicTools }))).toEqual([
+      "Deferred searchable OpenClaw dynamic tools available: openclaw.maps__tool_0, openclaw.maps__tool_1, openclaw.maps__tool_2, openclaw.web_search.",
+    ]);
+  });
+
+  it("counts the largest MCP servers instead of naming each of their tools", () => {
+    const dynamicTools = [
+      namespace([
+        tool("web_search", {}, true),
+        tool("cron", {}, true),
+        ...serverTools("erp_sg", 500),
+        ...serverTools("erp_hk", 500),
+        ...serverTools("mail", 200),
+        ...serverTools("maps", 3),
+      ]),
+    ];
+
+    const listing = listingOf(render({}, { dynamicTools }));
+
+    expect(listing).toEqual([
+      "Deferred searchable OpenClaw dynamic tools available: openclaw.cron, openclaw.maps__tool_0, openclaw.maps__tool_1, openclaw.maps__tool_2, openclaw.web_search.",
+      "More deferred searchable tools, grouped by MCP server prefix: openclaw.erp_hk__* (500 tools), openclaw.erp_sg__* (500 tools), openclaw.mail__* (200 tools).",
+    ]);
+  });
+});

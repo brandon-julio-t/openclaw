@@ -109,6 +109,58 @@ function isCodexRingZeroThread(
   );
 }
 
+// About 1k tokens, the budget core Tool Search gives its MCP directory. Search finds
+// every deferred tool, so listing past this repeats a large catalog on every request.
+const MAX_DEFERRED_TOOL_LISTING_CHARS = 4_096;
+const MCP_TOOL_NAME_SEPARATOR = "__";
+
+/** Lists deferred names; over budget, the largest `server__` groups become one count each. */
+function formatDeferredToolListing(deferredToolNames: ReadonlySet<string>): string | undefined {
+  const names = [...deferredToolNames].toSorted((left, right) => left.localeCompare(right));
+  if (names.length === 0) {
+    return undefined;
+  }
+  const groups = new Map<string, string[]>();
+  for (const name of names) {
+    const separator = name.indexOf(MCP_TOOL_NAME_SEPARATOR, name.lastIndexOf(".") + 1);
+    if (separator > 0) {
+      const prefix = name.slice(0, separator + MCP_TOOL_NAME_SEPARATOR.length);
+      groups.set(prefix, [...(groups.get(prefix) ?? []), name]);
+    }
+  }
+  const collapsed = new Set<string>();
+  const render = () => {
+    const listed = names.filter(
+      (name) => ![...collapsed].some((prefix) => name.startsWith(prefix)),
+    );
+    const counts = [...collapsed]
+      .toSorted((left, right) => left.localeCompare(right))
+      .map((prefix) => `${prefix}* (${groups.get(prefix)?.length ?? 0} tools)`);
+    return [
+      listed.length > 0
+        ? `Deferred searchable OpenClaw dynamic tools available: ${listed.join(", ")}.`
+        : undefined,
+      counts.length > 0
+        ? `More deferred searchable tools, grouped by MCP server prefix: ${counts.join(", ")}.`
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  };
+  const largestFirst = [...groups]
+    .filter(([, members]) => members.length > 1)
+    .toSorted((left, right) => right[1].length - left[1].length);
+  let listing = render();
+  for (const [prefix] of largestFirst) {
+    if (listing.length <= MAX_DEFERRED_TOOL_LISTING_CHARS) {
+      break;
+    }
+    collapsed.add(prefix);
+    listing = render();
+  }
+  return listing;
+}
+
 function listDynamicToolNames(dynamicTools: readonly CodexDynamicToolSpec[] | undefined) {
   return (dynamicTools ?? [])
     .flatMap((spec) => (spec.type === "namespace" ? spec.tools : [spec]))
@@ -381,11 +433,7 @@ export function buildDeveloperInstructions(
     policyInDeveloperCarrier
       ? "You are a personal agent running inside OpenClaw. OpenClaw has dynamic tools for OpenClaw-owned messaging, cron, sessions, media, gateway, and nodes."
       : "OpenClaw has dynamic tools for OpenClaw-owned messaging, cron, sessions, media, gateway, and nodes.",
-    deferredToolNames.size > 0
-      ? `Deferred searchable OpenClaw dynamic tools available: ${[...deferredToolNames]
-          .toSorted((left, right) => left.localeCompare(right))
-          .join(", ")}.`
-      : undefined,
+    formatDeferredToolListing(deferredToolNames),
     deferredToolDiscoveryGuidance,
     policyInDeveloperCarrier ? listToolPromptGuidance(toolNames.keys()).join("\n\n") : undefined,
     delegationGuidanceAvailable
