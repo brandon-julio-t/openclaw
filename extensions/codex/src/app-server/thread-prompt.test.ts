@@ -360,8 +360,11 @@ describe("buildDeveloperInstructions deferred tool listing", () => {
       ]),
     ];
 
-    const listing = listingOf(render({}, { dynamicTools }));
+    const instructions = render({}, { dynamicTools, nativeCodeModeEnabled: true });
+    const listing = listingOf(instructions);
 
+    expect(listing.join("\n").length).toBeLessThanOrEqual(4_096);
+    expect(instructions).toContain("filter `ALL_TOOLS`");
     expect(listing).toEqual([
       "Deferred searchable OpenClaw dynamic tools available: openclaw.cron, openclaw.maps__tool_0, openclaw.maps__tool_1, openclaw.maps__tool_2, openclaw.web_search.",
       "More deferred searchable tools, grouped by MCP server prefix: openclaw.erp_hk__* (500 tools), openclaw.erp_sg__* (500 tools), openclaw.mail__* (200 tools).",
