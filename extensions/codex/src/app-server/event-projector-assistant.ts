@@ -63,6 +63,10 @@ export class CodexAssistantProjection {
   private responseModel: string | undefined;
   // Native handoffs retire earlier finals; terminal summaries contain only the last answer.
   private persistableAssistantBarrier = 0;
+  // A Stop-hook revision (hookPrompt) rejects every earlier answer in the turn,
+  // even when the revision itself is absent. Unlike handoffs, nothing before it is recovered.
+  private revisionBoundary = 0;
+  private readonly revisionPromptIds = new Set<string>();
   // Stable partial answers survive native work, but not a completed transcript mirror.
   private persistedAssistantBarrier = 0;
   // A completed answer mirrored before a steer is already durable. Do not
@@ -171,6 +175,7 @@ export class CodexAssistantProjection {
       return;
     }
     this.noteNativeWorkBarrier(item);
+    this.noteRevisionBoundary(item);
     this.rememberAssistantPhase(item);
     if (
       item?.type === "agentMessage" &&
@@ -220,6 +225,8 @@ export class CodexAssistantProjection {
     if (notification) {
       this.noteNativeWorkBarrier(item);
     }
+    // Snapshot-only turns report the hook prompt without item notifications.
+    this.noteRevisionBoundary(item);
     this.rememberAssistantPhase(item);
     if (notification) {
       const { itemId, activeItemIds } = notification;
@@ -490,7 +497,7 @@ export class CodexAssistantProjection {
   createCurrentAttemptAssistantMessage(
     options: AssistantMessageOptions,
   ): AssistantMessage | undefined {
-    for (let i = this.assistantItemOrder.length - 1; i >= 0; i -= 1) {
+    for (let i = this.assistantItemOrder.length - 1; i >= this.revisionBoundary; i -= 1) {
       const itemId = this.assistantItemOrder[i];
       if (
         !itemId ||
@@ -725,6 +732,7 @@ export class CodexAssistantProjection {
       const phase = this.assistantPhaseByItem.get(itemId);
       const cutoff = phase === "partial_answer" ? this.persistedAssistantBarrier : minIndex;
       if (
+        index < this.revisionBoundary ||
         this.isNonTerminalAssistantItem(itemId) ||
         (index < cutoff && !this.steeringSegments.survivesHandoff(itemId))
       ) {
@@ -753,6 +761,16 @@ export class CodexAssistantProjection {
     ) {
       this.persistableAssistantBarrier = this.assistantItemOrder.length;
     }
+  }
+
+  private noteRevisionBoundary(item: CodexThreadItem | undefined): void {
+    // The terminal snapshot replays prompts already seen live; only the first sighting
+    // marks where the rejected answers end.
+    if (item?.type !== "hookPrompt" || this.revisionPromptIds.has(item.id)) {
+      return;
+    }
+    this.revisionPromptIds.add(item.id);
+    this.revisionBoundary = this.assistantItemOrder.length;
   }
 
   private rememberAssistantItem(itemId: string): void {

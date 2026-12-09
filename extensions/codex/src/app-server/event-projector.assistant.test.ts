@@ -170,6 +170,52 @@ describe("CodexAppServerEventProjector assistant projection", () => {
     expect(result.preparedTerminalReply).toEqual(terminalReply(expected.join("\n\n")));
   });
 
+  it.each([
+    { delivery: "live", revised: true },
+    { delivery: "live", revised: false },
+    { delivery: "snapshot-only", revised: true },
+    { delivery: "snapshot-only", revised: false },
+  ])(
+    "drops the draft a Stop hook sent back for revision ($delivery, revised: $revised)",
+    async ({ delivery, revised }) => {
+      const projector = await createProjector();
+      const draft = finalItem("draft", "Long rejected draft.");
+      const revisePrompt = {
+        id: "revise",
+        type: "hookPrompt",
+        fragments: [{ text: "Rewrite the answer in one short sentence.", hookRunId: "stop-1" }],
+      };
+      const revision = finalItem("revision", "Short revision.");
+      const items = revised ? [draft, revisePrompt, revision] : [draft, revisePrompt];
+      if (delivery === "live") {
+        await streamFinalAnswer(projector, "draft", draft.text);
+        await fixture.start(projector, revisePrompt);
+        await fixture.complete(projector, revisePrompt);
+        if (revised) {
+          await streamFinalAnswer(projector, "revision", revision.text);
+        }
+      }
+      await fixture.finish(projector, items);
+
+      const result = fixture.result(projector);
+      const expected = revised ? [revision.text] : [];
+      expect(result.assistantTexts).toEqual(expected);
+      expect(result.preparedTerminalReply?.text).toBe(expected.join("\n\n"));
+      expect(JSON.stringify(result.messagesSnapshot)).not.toContain(draft.text);
+    },
+  );
+
+  it("keeps both finals when no hook prompt separates them", async () => {
+    const projector = await createProjector();
+    await streamFinalAnswer(projector, "first", "First answer.");
+    await streamFinalAnswer(projector, "second", "Second answer.");
+    await fixture.finish(projector, [
+      finalItem("first", "First answer."),
+      finalItem("second", "Second answer."),
+    ]);
+    expect(fixture.result(projector).assistantTexts).toEqual(["First answer.", "Second answer."]);
+  });
+
   it("bounds combined terminal snapshots without truncating either delivered answer", async () => {
     const projector = await createProjector();
     const answer = "a".repeat(4_000);
