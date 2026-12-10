@@ -447,6 +447,35 @@ describe("createManagedOutgoingImageBlocks", () => {
     ]);
   });
 
+  it.each([
+    { listed: true, expected: ["apple.png"] },
+    { listed: false, expected: ["apple.png", "codex-image-generation-1.png"] },
+  ])(
+    "sends a generated picture once when the reply attaches its workspace copy (listed: $listed)",
+    async ({ listed, expected }) => {
+      const root = path.join(stateDir, "workspace");
+      const generated = path.join(stateDir, "media", "codex-image-generation-1.png");
+      const workspaceCopy = path.join(root, "apple.png");
+      const apple = createSolidPngBuffer(2, 2, { r: 200, g: 0, b: 0 });
+      await writeSource(generated, apple);
+      await writeSource(workspaceCopy, apple);
+      const reply = mergeAttemptToolMediaPayloads({
+        payloads: [{ text: "Here is the apple.", mediaUrls: [workspaceCopy] }],
+        toolMediaUrls: [generated],
+        hostOwnedToolMediaUrls: [generated],
+        ...(listed ? { inspectedImageUrls: [generated] } : {}),
+      })?.[0];
+      expect.assert(reply);
+      const blocks = await createManagedOutgoingImageBlocksActual({
+        sessionKey: "agent:main:main",
+        stateDir,
+        localRoots: [root, path.dirname(generated)],
+        items: prepareOutgoingMediaFromReplyPayload(reply),
+      });
+      expect(blocks.map((block) => block.alt)).toEqual(expected);
+    },
+  );
+
   it("prepares deduplicated media with metadata and per-item trust aligned by URL", () => {
     expect(
       prepareOutgoingMediaFromReplyPayload({

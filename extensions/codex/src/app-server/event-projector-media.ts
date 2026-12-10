@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
 import {
   embeddedAgentLog,
   type EmbeddedRunAttemptParamsV2 as EmbeddedRunAttemptParams,
@@ -43,7 +46,7 @@ export class CodexGeneratedMediaProjection {
   private generatedMediaObserved = false;
   private readonly mediaByItemId = new Map<
     string,
-    { mediaUrl?: string; savedPath?: string; generated?: boolean }
+    { mediaUrl?: string; savedPath?: string; generated?: boolean; digest?: string }
   >();
   private readonly gatewayMaterializedItemIds = new Set<string>();
   private readonly pendingMaterializationsByItemId = new Map<string, Promise<void>>();
@@ -57,6 +60,7 @@ export class CodexGeneratedMediaProjection {
     { outputIds: readonly string[]; images: PreparedToolOutputImage[] }
   >();
   private toolOutputImageBytes = 0;
+  private readonly sentDigestBySource = new Map<string, string>();
 
   constructor(
     private readonly config: EmbeddedRunAttemptParams["config"],
@@ -70,6 +74,34 @@ export class CodexGeneratedMediaProjection {
 
   hasGeneratedMedia(): boolean {
     return this.generatedMediaObserved;
+  }
+
+  async recordSentMediaDigests(
+    deliveries: Readonly<AgentHarnessToolResultTelemetry["confirmedMediaDeliveries"]>,
+  ): Promise<void> {
+    if (![...this.mediaByItemId.values()].some(({ generated, digest }) => generated && digest)) {
+      return;
+    }
+    const maxBytes = resolveGeneratedMediaMaxBytes(this.config, "image");
+    for (const sourceUrl of deliveries.flatMap((delivery) => delivery.sourceUrls)) {
+      const key = normalizeMediaReferenceForComparison(sourceUrl);
+      if (this.sentDigestBySource.has(key) || !path.isAbsolute(sourceUrl)) {
+        continue;
+      }
+      try {
+        if ((await stat(sourceUrl)).size > maxBytes) {
+          continue;
+        }
+        this.sentDigestBySource.set(
+          key,
+          createHash("sha256")
+            .update(await readFile(sourceUrl))
+            .digest("hex"),
+        );
+      } catch {
+        continue;
+      }
+    }
   }
 
   async recordItemIdentity(item: CodexThreadItem | undefined): Promise<void> {
@@ -408,6 +440,7 @@ export class CodexGeneratedMediaProjection {
         ...this.mediaByItemId.get(params.itemId),
         mediaUrl: saved.path,
         generated: params.source !== "tool-output",
+        digest: createHash("sha256").update(asset.buffer).digest("hex"),
       });
     } catch (error) {
       embeddedAgentLog.warn(
@@ -434,23 +467,38 @@ export class CodexGeneratedMediaProjection {
   }) {
     const pendingMedia = new Map<string, boolean>();
     const projectedUrlBySource = new Map<string, string>();
-    for (const { mediaUrl, savedPath, generated } of this.mediaByItemId.values()) {
+    const generatedDigests = new Set(
+      [...this.mediaByItemId.values()].flatMap(({ generated, digest }) =>
+        generated && digest ? [digest] : [],
+      ),
+    );
+    for (const { mediaUrl, savedPath, generated, digest } of this.mediaByItemId.values()) {
       if (!mediaUrl) {
         continue;
       }
-      pendingMedia.set(mediaUrl, generated === true);
+      const inspectsGenerated = !generated && digest !== undefined && generatedDigests.has(digest);
+      if (!inspectsGenerated) {
+        pendingMedia.set(mediaUrl, generated === true);
+      }
       projectedUrlBySource.set(normalizeMediaReferenceForComparison(mediaUrl), mediaUrl);
       if (savedPath) {
         projectedUrlBySource.set(normalizeMediaReferenceForComparison(savedPath), mediaUrl);
       }
     }
+    const generatedUrlByDigest = new Map(
+      [...this.mediaByItemId.values()].flatMap(({ mediaUrl, generated, digest }) =>
+        generated && digest && mediaUrl ? [[digest, mediaUrl] as const] : [],
+      ),
+    );
     const sentMediaUrls = new Set(params.messagingToolSentMediaUrls);
     const projectedUrlsByTarget = new Map<MessagingToolSend, Set<string>>();
     for (const delivery of params.confirmedMediaDeliveries ?? []) {
       for (const sourceUrl of delivery.sourceUrls) {
-        const projectedUrl = projectedUrlBySource.get(
-          normalizeMediaReferenceForComparison(sourceUrl),
-        );
+        const source = normalizeMediaReferenceForComparison(sourceUrl);
+        const sentDigest = this.sentDigestBySource.get(source);
+        const projectedUrl =
+          projectedUrlBySource.get(source) ??
+          (sentDigest ? generatedUrlByDigest.get(sentDigest) : undefined);
         if (!projectedUrl) {
           continue;
         }
@@ -474,7 +522,7 @@ export class CodexGeneratedMediaProjection {
       if (!generated && (params.finalSourceReplyDelivered || params.silentReply)) {
         continue;
       }
-      if (!generated && !mediaUrls.has(mediaUrl)) {
+      if (!mediaUrls.has(mediaUrl)) {
         inspectedUrls.push(mediaUrl);
       }
       mediaUrls.add(mediaUrl);

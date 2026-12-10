@@ -268,6 +268,12 @@ export abstract class CodexTurnProjection {
     return this.projectionController.signal.aborted;
   }
 
+  async recordSentMediaDigests(toolTelemetry: CodexAppServerToolTelemetry): Promise<void> {
+    await this.generatedMediaProjection.recordSentMediaDigests(
+      toolTelemetry.confirmedMediaDeliveries ?? [],
+    );
+  }
+
   buildResult(
     toolTelemetry: CodexAppServerToolTelemetry,
     options?: {

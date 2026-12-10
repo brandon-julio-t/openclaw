@@ -1,3 +1,4 @@
+import os from "node:os";
 import { pathToFileURL } from "node:url";
 import type { AgentToolResult } from "openclaw/plugin-sdk/agent-core";
 import {
@@ -290,6 +291,93 @@ describe("CodexAppServerEventProjector media projection", () => {
     });
     expect(afterFinal.toolMediaUrls).toEqual(generated);
     expect(afterFinal.hostOwnedToolMediaUrls).toEqual(generated);
+  });
+
+  it("attaches a generated picture once when the model also looks at it", async () => {
+    const { projector, events } = await createProjection();
+    await events.completed(codexImage("generated-apple"));
+    await events.completed({ type: "imageView", id: "view-apple", path: "/workspace/apple.png" });
+    await events.raw({
+      type: "function_call_output",
+      id: "view-apple",
+      call_id: "view-apple",
+      output: [{ type: "input_image", image_url: `data:image/png;base64,${tinyPngBase64}` }],
+    });
+    await projector.handleNotification(assistantEvent("final", "Here is the apple."));
+    await events.complete();
+    const generated = await expectImage(events);
+    expect(events.result().inspectedImageUrls).toEqual([generated]);
+  });
+
+  it("attaches a generated picture once when a Code Mode cell returns it to the model", async () => {
+    const { projector, events } = await createProjection();
+    await events.completed(codexImage("generated-apple"));
+    await events.raw({
+      type: "custom_tool_call_output",
+      call_id: "exec-imagegen",
+      output: [
+        { type: "input_text", text: "Script completed" },
+        { type: "input_image", image_url: `data:image/png;base64,${tinyPngBase64}` },
+      ],
+    });
+    await projector.handleNotification(assistantEvent("final", "Here is the apple."));
+    await events.complete();
+    const generated = await expectImage(events);
+    expect(events.result().inspectedImageUrls).toEqual([generated]);
+  });
+
+  it("lets the reply's own copy of a generated picture replace the generated copy", async () => {
+    const { projector, events } = await createProjection();
+    await events.completed(codexImage("generated-apple"));
+    await projector.handleNotification(
+      assistantEvent("final", "Here is the apple.\nMEDIA:/workspace/apple.png"),
+    );
+    await events.complete();
+    const generated = await expectImage(events);
+    expect(events.result().inspectedImageUrls).toEqual([generated]);
+  });
+
+  it("counts a sent workspace copy of a generated picture as sending the generated copy", async () => {
+    const { projector, events } = await createProjection();
+    await events.completed(codexImage("generated-apple"));
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "codex-sent-"));
+    const workspaceCopy = path.join(workspace, "apple.png");
+    await fs.writeFile(workspaceCopy, Buffer.from(tinyPngBase64, "base64"));
+    const target = { tool: "message", provider: "whatsapp", to: "+15550000001" };
+    const telemetry = {
+      ...buildEmptyToolTelemetry(),
+      didSendViaMessagingTool: true,
+      messagingToolSentMediaUrls: [workspaceCopy],
+      messagingToolSentTargets: [target],
+      confirmedMediaDeliveries: [
+        { kind: "outbound" as const, target, sourceUrls: [workspaceCopy] },
+      ],
+    };
+    await projector.handleNotification(assistantEvent("final", "Here is the apple."));
+    await events.complete();
+    await projector.recordSentMediaDigests(telemetry);
+    const result = events.result(telemetry);
+    const generated = result.hostOwnedToolMediaUrls?.[0];
+    expect(generated).toBeDefined();
+    expect(result.messagingToolSentMediaUrls).toEqual([workspaceCopy, generated]);
+  });
+
+  it("keeps a looked-at picture that differs from the generated one", async () => {
+    const { projector, events } = await createProjection();
+    await events.completed(codexImage("generated-apple"));
+    await events.completed({ type: "imageView", id: "view-pear", path: "/workspace/pear.png" });
+    await events.raw({
+      type: "function_call_output",
+      id: "view-pear",
+      call_id: "view-pear",
+      output: [{ type: "input_image", image_url: `data:image/png;base64,${SECOND_PNG_BASE64}` }],
+    });
+    await projector.handleNotification(assistantEvent("final", "Here they are."));
+    await events.complete();
+    const images = await readImages(events.result().toolMediaUrls);
+    expect(images.map(({ base64 }) => base64).toSorted()).toEqual(
+      [tinyPngBase64, SECOND_PNG_BASE64].toSorted(),
+    );
   });
 
   it("preserves screenshot media and route-specific identity after sending first to chat-source", async () => {

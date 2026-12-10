@@ -134,6 +134,7 @@ export async function finalizeCodexAttempt(
       }
     }
     const steeringMessages = turnRuntime.steeringQueueRef.current?.getAcceptedMessages();
+    await activeProjector.recordSentMediaDigests(toolBridge.telemetry);
     const result = activeProjector.buildResult(toolBridge.telemetry, {
       yieldDetected: toolState.yieldDetected,
       readRetainedNativeCommands,
