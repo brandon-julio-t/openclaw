@@ -22,6 +22,7 @@ export type AgentCommandDeliveryStatus = {
   /** Free-form lowercase_snake reason from durable delivery or preflight validation. */
   reason?: string;
   resultCount?: number;
+  messageIds?: string[];
   sentBeforeError?: true;
   payloadOutcomes?: SerializedDurableMessagePayloadOutcome[];
 };
@@ -112,6 +113,10 @@ export function deliveryStatusFromDurableSend(send: DurableSendResult): AgentCom
     attempted: true,
     status: send.status,
   } as const;
+  const messageIds =
+    send.status === "sent" || send.status === "partial_failed"
+      ? send.receipt.platformMessageIds
+      : [];
   switch (send.status) {
     case "sent":
     case "suppressed":
@@ -120,6 +125,7 @@ export function deliveryStatusFromDurableSend(send: DurableSendResult): AgentCom
         succeeded: true,
         ...(send.status === "suppressed" ? { reason: send.reason } : {}),
         resultCount: send.status === "sent" ? send.results.length : 0,
+        ...(messageIds.length > 0 ? { messageIds } : {}),
         ...(payloadOutcomes ? { payloadOutcomes } : {}),
       };
     case "partial_failed":
@@ -130,7 +136,11 @@ export function deliveryStatusFromDurableSend(send: DurableSendResult): AgentCom
         error: true,
         errorMessage: formatErrorMessage(send.error),
         ...(send.status === "partial_failed"
-          ? { resultCount: send.results.length, sentBeforeError: true as const }
+          ? {
+              resultCount: send.results.length,
+              ...(messageIds.length > 0 ? { messageIds } : {}),
+              sentBeforeError: true as const,
+            }
           : send.stage
             ? { reason: send.stage }
             : {}),

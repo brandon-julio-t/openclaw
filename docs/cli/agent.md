@@ -510,6 +510,7 @@ Common fields:
 - `succeeded`: `true`, `false`, or `"partial"`; `"partial"` pairs with `status: "partial_failed"`.
 - `reason`: lowercase snake-case reason from durable delivery or preflight validation. Known values include `cancelled_by_message_sending_hook`, `no_visible_payload`, `no_visible_result`, `channel_resolved_to_internal`, `unknown_channel`, `invalid_delivery_target`, and `no_delivery_target`; failed durable sends may also report the failed stage. Treat unknown values as opaque since the set can expand.
 - `resultCount`: number of channel send results, when available.
+- `messageIds`: channel message IDs of the sent messages, when the channel returns them (for example the WhatsApp message ID), so a script can find exactly what was delivered.
 - `sentBeforeError`: `true` when a partial failure sent at least one payload before erroring.
 - `error`: `true` for failed or partial-failed sends.
 - `errorMessage`: present only when an underlying delivery error message was captured. Preflight failures carry `error`/`reason` but no `errorMessage`.

@@ -894,6 +894,7 @@ it("promotes gateway deliveryStatus to the top-level JSON response", async () =>
     status: "sent",
     succeeded: true,
     resultCount: 1,
+    messageIds: ["wamid-1"],
   };
   const response = gatewaySuccessReply("hello");
   const deliveredResponse = { ...response, result: { ...response.result, deliveryStatus } };

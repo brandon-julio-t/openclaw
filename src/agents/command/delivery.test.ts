@@ -505,7 +505,7 @@ describe("deliverAgentCommandResult payload normalization", () => {
     expectStatus(
       delivered,
       refreshed
-        ? { status: "sent", resultCount: 1 }
+        ? { status: "sent", resultCount: 1, messageIds: ["msg-1"] }
         : { attempted: false, status: "failed", reason: "channel_resolved_to_internal" },
     );
     if (refreshed) {
@@ -515,6 +515,13 @@ describe("deliverAgentCommandResult payload normalization", () => {
         accountId: "workspace-1",
       });
     }
+  });
+
+  it("leaves messageIds out when the channel returns no message ID", async () => {
+    outboundMock.mockResolvedValue([{ channel: "slack" as const }]);
+    const delivered = await deliverForTest({ payloads: [{ text: "final answer" }] });
+    const status = expectStatus(delivered, { status: "sent", resultCount: 1 });
+    expect(status).not.toHaveProperty("messageIds");
   });
 
   it.each([false, true])("reports best-effort delivery failure (partial=%s)", async (partial) => {
@@ -547,8 +554,11 @@ describe("deliverAgentCommandResult payload normalization", () => {
       status: partial ? "partial_failed" : "failed",
       succeeded: partial ? "partial" : false,
       error: true,
-      ...(partial ? { resultCount: 1, sentBeforeError: true } : {}),
+      ...(partial ? { resultCount: 1, messageIds: ["msg-1"], sentBeforeError: true } : {}),
     });
+    if (!partial) {
+      expect(status).not.toHaveProperty("messageIds");
+    }
     if (partial) {
       expect(String(status.errorMessage)).toContain(message);
       expect(status.payloadOutcomes).toHaveLength(1);
@@ -780,6 +790,7 @@ describe("deliverAgentCommandResult payload normalization", () => {
       reason: "cancelled_by_message_sending_hook",
     });
     expect(status.payloadOutcomes).toEqual([outcome]);
+    expect(status).not.toHaveProperty("messageIds");
   });
 
   it.each([false, true])("transform veto with accepted payload=%s", async (accepted) => {
