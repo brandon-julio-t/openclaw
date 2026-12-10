@@ -9,7 +9,6 @@ import { isRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import manifest from "./openclaw.plugin.json" with { type: "json" };
 
 const MAX_FILES = 8;
-const MAX_FILE_BYTES = 16 * 1024;
 const MAX_TOTAL_BYTES = 64 * 1024;
 type Placement = "prepend" | "append";
 
@@ -94,7 +93,7 @@ export default definePluginEntry({
           allowMissing: false,
           requireDirectories: true,
         });
-        const { buffer, stat } = readRegularFileSync({ filePath, maxBytes: MAX_FILE_BYTES });
+        const { buffer, stat } = readRegularFileSync({ filePath, maxBytes: MAX_TOTAL_BYTES });
         if (stat.nlink !== 1) {
           throw invalid("unsafe file");
         }
@@ -105,7 +104,7 @@ export default definePluginEntry({
       } catch {
         // Native filesystem errors may expose operator paths or instruction content.
         throw invalid(
-          `instruction file ${index + 1} could not be loaded; require a readable, nonempty UTF-8 regular file of at most ${MAX_FILE_BYTES} bytes with no symbolic or hard links`,
+          `instruction file ${index + 1} could not be loaded; require a readable, nonempty UTF-8 regular file of at most ${MAX_TOTAL_BYTES} bytes with no symbolic or hard links`,
         );
       }
       bytes += Buffer.byteLength(text) + (chunks[file.placement].length ? 2 : 0);

@@ -98,8 +98,9 @@ Placement controls text order, not tool permissions or guaranteed instruction
 precedence. Use `append` as in the example unless you need a prefix.
 
 Configure 1 to 8 files across both placements. Each must be a nonempty UTF-8
-regular file of at most 16 KiB; combined contributions are limited to 64 KiB,
-including the two newlines between files in each placement. Oversized content
+regular file. Combined contributions are limited to 64 KiB, including the two
+newlines between files in each placement, and any one file may use that whole
+budget. Oversized content
 is rejected, not truncated. The model's context limits still apply.
 
 File names use forward slashes, letters, digits, dots, underscores and hyphens.

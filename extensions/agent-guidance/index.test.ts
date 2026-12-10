@@ -126,7 +126,7 @@ it.each([
   expect(() => guidance({ append: [name] })).toThrow("relative file names"),
 );
 
-it.each([" \n", "bad\0text", Buffer.from([0xff]), "a".repeat(16385)])(
+it.each([" \n", "bad\0text", Buffer.from([0xff]), "a".repeat(65537)])(
   "rejects invalid file content without disclosing text or paths (%#)",
   (content) => {
     write("instructions.md", content);
@@ -136,6 +136,13 @@ it.each([" \n", "bad\0text", Buffer.from([0xff]), "a".repeat(16385)])(
     );
   },
 );
+
+it("accepts one file larger than 16 KiB within the combined limit", async () => {
+  write("instructions.md", "a".repeat(19569));
+  expect(await run()).toEqual({ appendSystemContext: "a".repeat(19569) });
+  write("instructions.md", "a".repeat(65536));
+  expect(await run()).toEqual({ appendSystemContext: "a".repeat(65536) });
+});
 
 it("counts UTF-8 bytes and separators against the combined limit", async () => {
   const names = ["a.md", "b.md", "c.md", "d.md"];
