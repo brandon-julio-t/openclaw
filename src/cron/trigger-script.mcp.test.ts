@@ -112,15 +112,54 @@ it.each([
   }
 });
 
-it.each([
-  { caps: "a wildcard", toolsAllow: ["*"] },
-  { caps: "no toolsAllow", toolsAllow: undefined },
-])("starts no MCP server for $caps", async ({ toolsAllow }) => {
+it("starts no MCP server without toolsAllow", async () => {
   const fixture = createMcpFixture();
   await expect(
-    fixture.evaluate({ script: "return { fire: false, state: typeof MCP };", toolsAllow }),
+    fixture.evaluate({
+      script: "return { fire: false, state: typeof MCP };",
+      toolsAllow: undefined,
+    }),
   ).resolves.toEqual({ kind: "evaluated", fire: false, state: "undefined" });
   expect(fixture.starts()).toBe(0);
+});
+
+it("reaches every configured server for a wildcard that names no server", async () => {
+  const fixture = createMcpFixture();
+  await expect(
+    fixture.evaluate({
+      script: `
+const listed = await MCP.sources.listSources({});
+return { fire: false, state: {
+    ...listed.structuredContent,
+    team: typeof MCP.teamSources?.listSources,
+    deleteVisible: typeof MCP.sources.deleteSource === "function",
+} };
+`,
+      toolsAllow: ["*"],
+    }),
+  ).resolves.toMatchObject({
+    kind: "evaluated",
+    fire: false,
+    state: { tool: "list_sources", team: "function", deleteVisible: true },
+  });
+});
+
+it("starts no MCP server for a wildcard script that never references MCP", async () => {
+  const fixture = createMcpFixture();
+  await expect(
+    fixture.evaluate({ script: "return { fire: false, state: 1 };", toolsAllow: ["*"] }),
+  ).resolves.toEqual({ kind: "evaluated", fire: false, state: 1 });
+  expect(fixture.starts()).toBe(0);
+});
+
+it("keeps a wildcard that also names a server to that server", async () => {
+  const fixture = createMcpFixture();
+  await expect(
+    fixture.evaluate({
+      script: "return { fire: false, state: [typeof MCP.sources, typeof MCP.teamSources] };",
+      toolsAllow: ["*", "team__sources__*"],
+    }),
+  ).resolves.toEqual({ kind: "evaluated", fire: false, state: ["undefined", "object"] });
 });
 
 it.each(["evaluated", "aborted"] as const)("returns %s before MCP retirement", async (outcome) => {

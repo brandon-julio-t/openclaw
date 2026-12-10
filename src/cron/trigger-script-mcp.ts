@@ -38,9 +38,11 @@ type AcquireCronScriptMcpToolsParams = {
 /**
  * Starts the evaluation's own session MCP runtime for the configured servers
  * whose safe name its toolsAllow uses as a prefix (`server__tool` or
- * `server__*`). Wildcards, absent caps, and unprefixed globs start nothing:
- * scripts may poll every 30 seconds, so each server they connect must be an
- * explicit choice. Connection and listing run inside the caller's deadline;
+ * `server__*`). A `*` cap that names no server reaches every configured
+ * server, as `*` does for an agent turn; naming any server keeps the choice to
+ * those servers. Absent caps and unprefixed globs start nothing. Callers start
+ * this only for a script that references `MCP`, so quiet polling scripts
+ * connect nothing. Connection and listing run inside the caller's deadline;
  * `dispose` must run in the caller's `finally`.
  */
 export function acquireCronScriptMcpTools(
@@ -55,21 +57,22 @@ export function acquireCronScriptMcpTools(
     toolDenylist: explicitToolDenylist,
     logDiagnostics: false,
   });
-  const unnamedServerDenials: string[] = [];
-  let namedServerCount = 0;
-  for (const serverName of Object.keys(loaded.mcpServers)) {
-    const safeName = safeServerNamesByServer.get(serverName) ?? serverName;
+  const safeNames = Object.keys(loaded.mcpServers).map(
+    (serverName) => safeServerNamesByServer.get(serverName) ?? serverName,
+  );
+  const isNamed = (safeName: string) => {
     const prefix = `${normalizeToolPolicyName(safeName)}${TOOL_NAME_SEPARATOR}`;
-    if (allowed.some((entry) => entry.length > prefix.length && entry.startsWith(prefix))) {
-      namedServerCount += 1;
-    } else {
-      // Whole-namespace denials exclude a server before discovery, keeping safe names stable.
-      unnamedServerDenials.push(`${safeName}${TOOL_NAME_SEPARATOR}*`);
-    }
-  }
-  if (namedServerCount === 0) {
+    return allowed.some((entry) => entry.length > prefix.length && entry.startsWith(prefix));
+  };
+  const reachesEveryServer = allowed.includes("*") && !safeNames.some(isNamed);
+  const namedServers = safeNames.filter((safeName) => reachesEveryServer || isNamed(safeName));
+  if (namedServers.length === 0) {
     return undefined;
   }
+  // Whole-namespace denials exclude a server before discovery, keeping safe names stable.
+  const unnamedServerDenials = safeNames
+    .filter((safeName) => !namedServers.includes(safeName))
+    .map((safeName) => `${safeName}${TOOL_NAME_SEPARATOR}*`);
   const mcpModule = import("../agents/agent-bundle-mcp-tools.js");
   // Cron runs carry no verified sender, so requester-scoped servers stay fail-closed.
   const acquisition = mcpModule.then(async (mcp) => ({
