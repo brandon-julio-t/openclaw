@@ -8,8 +8,14 @@ import { createSlackRuntimeContextReader } from "../runtime-policy.js";
 import { registerSlackChannelEvents, registerSlackChannelIdChangedEvent } from "./channels.js";
 import { createSlackSystemEventTestHarness } from "./system-event-test-harness.js";
 
-const { enqueueSystemEventMock, mutateConfigFileMock, readConfigSnapshotMock } = vi.hoisted(() => ({
+const {
+  enqueueSystemEventMock,
+  getSlackListenerWriteClientMock,
+  mutateConfigFileMock,
+  readConfigSnapshotMock,
+} = vi.hoisted(() => ({
   enqueueSystemEventMock: vi.fn(),
+  getSlackListenerWriteClientMock: vi.fn(),
   mutateConfigFileMock: vi.fn(),
   readConfigSnapshotMock: vi.fn(),
 }));
@@ -20,6 +26,10 @@ vi.mock("openclaw/plugin-sdk/system-event-runtime", () => ({
     route: { sessionKey: unknown },
     options: Record<string, unknown>,
   ) => enqueueSystemEventMock(text, { ...options, sessionKey: route.sessionKey }),
+}));
+vi.mock("../../client.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../client.js")>()),
+  getSlackListenerWriteClient: (...args: unknown[]) => getSlackListenerWriteClientMock(...args),
 }));
 vi.mock("openclaw/plugin-sdk/channel-config-writes", () => ({
   resolveChannelConfigWrites: () => true,
@@ -153,6 +163,59 @@ describe("registerSlackChannelEvents", () => {
       });
 
       expect(join).not.toHaveBeenCalled();
+    });
+
+    it("lets an account setting override the channel-wide one", async () => {
+      const { getCreatedHandler, join } = createJoinContext({
+        autoJoinPublicChannels: true,
+        accounts: { default: { autoJoinPublicChannels: false } },
+      });
+
+      await requireChannelHandler(getCreatedHandler())({
+        event: { channel: { id: "C9", name: "new-room" } },
+        body: { event_id: "Ev-join-6" },
+      });
+
+      expect(join).not.toHaveBeenCalled();
+    });
+
+    it("joins enterprise channels through the event workspace's write client", async () => {
+      const { ctx, getCreatedHandler, join } = createJoinContext({ autoJoinPublicChannels: true });
+      ctx.installationIdentity = { kind: "enterprise", apiAppId: "A_GRID", enterpriseId: "E_GRID" };
+      const listener = { token: "listener-T111" } as AllMiddlewareArgs["client"];
+      const scopedJoin = vi.fn(async () => ({ ok: true }));
+      getSlackListenerWriteClientMock.mockReturnValueOnce({
+        conversations: { join: scopedJoin },
+      });
+
+      await requireChannelHandler(getCreatedHandler())({
+        event: { channel: { id: "C9", name: "new-room" } },
+        body: { api_app_id: "A_GRID", event_id: "Ev-join-7" },
+        context: { isEnterpriseInstall: true, enterpriseId: "E_GRID", teamId: "T111" },
+        client: listener,
+      });
+
+      expect(getSlackListenerWriteClientMock).toHaveBeenCalledWith(
+        expect.objectContaining({ listenerClient: listener, teamId: "T111" }),
+      );
+      expect(scopedJoin).toHaveBeenCalledWith({ channel: "C9" });
+      expect(join).not.toHaveBeenCalled();
+    });
+
+    it("skips an enterprise join without a workspace write client", async () => {
+      const { ctx, getCreatedHandler, join } = createJoinContext({ autoJoinPublicChannels: true });
+      ctx.installationIdentity = { kind: "enterprise", apiAppId: "A_GRID", enterpriseId: "E_GRID" };
+      getSlackListenerWriteClientMock.mockReturnValueOnce(undefined);
+
+      await requireChannelHandler(getCreatedHandler())({
+        event: { channel: { id: "C9", name: "new-room" } },
+        body: { api_app_id: "A_GRID", event_id: "Ev-join-8" },
+        context: { isEnterpriseInstall: true, enterpriseId: "E_GRID", teamId: "T111" },
+        client: { token: "listener-T111" } as AllMiddlewareArgs["client"],
+      });
+
+      expect(join).not.toHaveBeenCalled();
+      expect(enqueueSystemEventMock).toHaveBeenCalledTimes(1);
     });
 
     it("still reports the new channel when the join fails", async () => {

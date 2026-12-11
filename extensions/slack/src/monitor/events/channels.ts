@@ -11,7 +11,7 @@ import { resolveSlackAccount } from "../../accounts.js";
 import { migrateSlackChannelConfig } from "../../channel-migration.js";
 import { resolveSlackChannelLabel } from "../channel-config.js";
 import type { SlackMonitorContext } from "../context.js";
-import { resolveSlackMonitorEventScope } from "../event-scope.js";
+import { resolveSlackMonitorEventScope, type SlackEventScope } from "../event-scope.js";
 import { resolveSlackIngressTurnLifecycle } from "../ingress.js";
 import type { SlackChannelIdChangedEvent, SlackChannelRenamedEvent } from "../types.js";
 
@@ -55,7 +55,7 @@ export function registerSlackChannelEvents(params: {
         }
 
         if (kind === "created" && channelId) {
-          await joinCreatedSlackChannel({ runtimeContext, channelId, client: eventScope?.client });
+          await joinCreatedSlackChannel({ runtimeContext, channelId, eventScope });
         }
 
         const label = resolveSlackChannelLabel({
@@ -78,9 +78,9 @@ export function registerSlackChannelEvents(params: {
 async function joinCreatedSlackChannel(params: {
   runtimeContext: SlackMonitorContext;
   channelId: string;
-  client?: AllMiddlewareArgs["client"];
+  eventScope: SlackEventScope | undefined;
 }) {
-  const { runtimeContext, channelId } = params;
+  const { runtimeContext, channelId, eventScope } = params;
   const account = resolveSlackAccount({
     cfg: runtimeContext.cfg,
     accountId: runtimeContext.accountId,
@@ -88,9 +88,17 @@ async function joinCreatedSlackChannel(params: {
   if (account.config.autoJoinPublicChannels !== true) {
     return;
   }
+  // Enterprise events write only through their workspace's write client, as sends do.
+  const client = eventScope ? eventScope.writeClient : runtimeContext.app.client;
+  if (!client) {
+    runtimeContext.runtime.log?.(
+      warn(`[slack] Auto-join of new channel ${channelId} skipped: no workspace write client`),
+    );
+    return;
+  }
   try {
     // channel_created only fires for public channels; joining needs the channels:join bot scope.
-    await (params.client ?? runtimeContext.app.client).conversations.join({ channel: channelId });
+    await client.conversations.join({ channel: channelId });
   } catch (err) {
     runtimeContext.runtime.log?.(
       warn(`[slack] Auto-join of new channel ${channelId} failed: ${formatErrorMessage(err)}`),
