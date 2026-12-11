@@ -7,6 +7,7 @@ import { createNativeCommandItem } from "./event-projector-command.test-support.
 import { CodexToolProgressProjection } from "./event-projector-tool-progress.js";
 import { CodexToolTranscriptProjection } from "./event-projector-tool-transcript.js";
 import { readItem } from "./event-projector-values.js";
+import * as answer from "./event-projector.compact.test-support.js";
 import {
   registerCodexEventProjectorTestLifecycle,
   onInternalDiagnosticEvent,
@@ -474,5 +475,56 @@ it.each([
     } else {
       expect(lastToolError).toBeUndefined();
     }
+  },
+);
+
+// The quiet scheduled run itself: the search, then a final NO_REPLY, through the terminal owner
+// that builds the payloads cron settles. An error payload there makes cron record the run failed.
+it.each([
+  {
+    command: `/bin/bash -lc "rg -n 'LIVE QC|silent' JOBS.md"`,
+    exitCode: 1,
+    output: "",
+    fails: false,
+  },
+  {
+    command: "rg -n pattern missing.md",
+    exitCode: 2,
+    output: "missing.md: No such file",
+    fails: true,
+  },
+  { command: `/bin/bash -lc "rg -l xero jobs | head -5"`, exitCode: 1, output: "", fails: true },
+  { command: "rm missing.txt", exitCode: 1, output: "", fails: true },
+])(
+  "a quiet cron run after $command exiting $exitCode reports failed=$fails",
+  async ({ command: commandText, exitCode, output, fails }) => {
+    const params = await createParams();
+    params.trigger = "cron";
+    params.observeToolTerminal = createContractToolTerminalObserver(params.runId);
+    const projector = await createProjector(params);
+    const item = createNativeCommandItem({ id: "search", command: commandText });
+    await notify(projector, { ...item, status: "inProgress", exitCode: null }, true);
+    await notify(projector, { ...item, status: "failed", exitCode, aggregatedOutput: output });
+    const final = answer.finalMessage("answer", "NO_REPLY");
+    await answer.start(projector, answer.finalMessage("answer", ""));
+    await answer.delta(projector, "NO_REPLY", "answer");
+    await answer.complete(projector, final);
+    await answer.finish(projector, [final]);
+
+    const payloads = buildContractReplyPayloads({
+      attempt: projector.buildResult(buildEmptyToolTelemetry()),
+      runParams: {
+        sessionId: params.sessionId,
+        runId: params.runId,
+        workspaceDir: params.workspaceDir,
+        prompt: params.prompt,
+        timeoutMs: params.timeoutMs,
+        config: params.config,
+        provider: params.provider,
+        model: params.modelId,
+        trigger: "cron",
+      },
+    });
+    expect(payloads).toEqual(fails ? [{ text: "⚠️ Bash failed", isError: true }] : []);
   },
 );
