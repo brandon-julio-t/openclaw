@@ -16,7 +16,7 @@ import { supervisorSpawnMock, type createManagedRun } from "./cli-runner.test-su
 import type { PreparedCliRunContext, RunCliAgentParams } from "./cli-runner/types.js";
 import { applyCliSessionBindingResult, getCliSessionBinding } from "./cli-session.js";
 import type { EmbeddedAgentRunResult } from "./embedded-agent-runner/types.js";
-import { FailoverError, hasModelFallbackStop } from "./failover-error.js";
+import { FailoverError } from "./failover-error.js";
 import { extractStoredAssistantText } from "./tools/chat-history-text.js";
 import { createMessageTool } from "./tools/message-tool-execution.js";
 
@@ -561,9 +561,8 @@ export function registerCliReplyCompletionTests({
         inputProvenance: { kind: "inter_session", sourceTool: "sessions_spawn" },
       });
 
-      const error = await run(context).catch((caught: unknown) => caught);
-      expect(error).toMatchObject({ name: "FailoverError", reason: "empty_response" });
-      expect(hasModelFallbackStop(error)).toBe(true);
+      const result = await run(context);
+      expect(result.meta.error).toMatchObject({ kind: "incomplete_turn", fallbackSafe: false });
       expect(supervisorSpawnMock).toHaveBeenCalledOnce();
     },
   );

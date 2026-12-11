@@ -495,6 +495,8 @@ export function buildCliRunResult(params: {
   context: PreparedCliRunContext;
   output: CliOutput;
   preparedReply: ReturnType<typeof prepareCliRunTerminalReply>;
+  /** The model authored silence on a turn that owes a result. */
+  authoredSilenceMissingResult?: boolean;
   effectiveCliSessionId?: string;
   bindingFlushOk?: boolean;
   assistantTranscriptOwned?: boolean;
@@ -587,13 +589,14 @@ export function buildCliRunResult(params: {
         : (effectiveCliSessionId ?? runParams.sessionId ?? "");
   const yielded = output.yielded === true;
   const presentationHiddenRequiredReply =
-    !terminalInterruption &&
-    !yielded &&
-    !hasCompletionMessageSessionSpawn(output.acceptedSessionSpawns) &&
-    !hasCompletedSourceReplyDeliveryEvidence(output) &&
-    (payloadsWithToolMedia?.length ?? 0) > 0 &&
-    (payloadsForVisibleCompletion?.length ?? 0) === 0 &&
-    resolveReplyCompletion(replyExpectation, "empty").outcome === "missing";
+    params.authoredSilenceMissingResult === true ||
+    (!terminalInterruption &&
+      !yielded &&
+      !hasCompletionMessageSessionSpawn(output.acceptedSessionSpawns) &&
+      !hasCompletedSourceReplyDeliveryEvidence(output) &&
+      (payloadsWithToolMedia?.length ?? 0) > 0 &&
+      (payloadsForVisibleCompletion?.length ?? 0) === 0 &&
+      resolveReplyCompletion(replyExpectation, "empty").outcome === "missing");
   const stopReason = presentationHiddenRequiredReply
     ? "error"
     : (terminalInterruption?.reason ?? (yielded ? "end_turn" : "completed"));

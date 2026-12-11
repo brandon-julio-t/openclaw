@@ -486,14 +486,25 @@ async function runPreparedCliAgentOwned(
     const { sourceReplyMirror, completedFinalSource } = preparedReply;
     const assistantText = preparedReply.text;
     const replyExpectation = resolveReplyExpectation(params);
+    const resultRequired =
+      replyExpectation === "result-required" &&
+      !params.controlOperation &&
+      !(isolatedCompletion && params.outputTextPolicy === "strict-visible") &&
+      !completedFinalSource;
+    // Authored silence where a result is owed is a missing answer, not a provider failure.
+    // Delivered sends keep the failure path so their delivered-failure settlement stays intact.
+    const authoredSilenceMissingResult =
+      resultRequired &&
+      !output.terminalInterruption &&
+      !output.yielded &&
+      preparedReply.terminalReply.disposition === "silent" &&
+      output.didSendViaMessagingTool !== true;
     if (
       !output.terminalInterruption &&
       !output.yielded &&
-      ((replyExpectation === "result-required" &&
-        !params.controlOperation &&
-        !(isolatedCompletion && params.outputTextPolicy === "strict-visible") &&
+      ((resultRequired &&
         preparedReply.terminalReply.disposition !== "visible" &&
-        !completedFinalSource) ||
+        !authoredSilenceMissingResult) ||
         (isRequiredReplyExpectation(replyExpectation) &&
           !output.text.trim() &&
           !params.controlOperation &&
@@ -559,6 +570,7 @@ async function runPreparedCliAgentOwned(
     return {
       output,
       preparedReply,
+      authoredSilenceMissingResult,
       assistantText,
       lastAssistant,
       nativeReplies,
@@ -612,6 +624,7 @@ async function runPreparedCliAgentOwned(
       const {
         output,
         preparedReply,
+        authoredSilenceMissingResult,
         assistantText,
         lastAssistant,
         nativeReplies,
@@ -692,6 +705,7 @@ async function runPreparedCliAgentOwned(
             ? { ...output, resumeCheckpointId: assistantTranscript.committedCheckpointId }
             : output,
           preparedReply,
+          authoredSilenceMissingResult,
           effectiveCliSessionId,
           bindingFlushOk,
           assistantTranscriptOwned: assistantTranscript.owned,

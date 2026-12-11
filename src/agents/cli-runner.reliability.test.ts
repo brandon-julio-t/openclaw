@@ -77,6 +77,7 @@ import { persistCliSessionBindingResult } from "./cli-session-store.js";
 import * as cliTranscript from "./command/attempt-execution.helpers.js";
 import { runAgentHarnessBeforeMessageWriteHook } from "./harness/hook-helpers.js";
 import { MAX_AGENT_HOOK_HISTORY_MESSAGES } from "./harness/hook-history.js";
+import { MISSING_REPLY_NOTICE_TEXT } from "./reply-completion.js";
 import { SessionManager } from "./sessions/session-manager.js";
 
 const MAX_CLI_SESSION_HISTORY_MESSAGES = MAX_AGENT_HOOK_HISTORY_MESSAGES;
@@ -1754,7 +1755,7 @@ describe("runCliAgent reliability", () => {
     { text: SILENT_REPLY_TOKEN, expectation: "optional", disposition: "silent" },
     { text: "   ", expectation: "required", disposition: undefined },
     { text: "   ", expectation: "result-required", disposition: undefined },
-    { text: SILENT_REPLY_TOKEN, expectation: "result-required", disposition: undefined },
+    { text: SILENT_REPLY_TOKEN, expectation: "result-required", disposition: "missing" },
   ] as const)(
     "settles $expectation CLI output $text according to its reply obligation",
     async ({ text, expectation, disposition }) => {
@@ -1767,7 +1768,17 @@ describe("runCliAgent reliability", () => {
       context.params.messageChannel = "telegram";
       context.params.terminalReplyExpectation = expectation;
       const operation = runPreparedCliAgent(context);
-      if (disposition) {
+      if (disposition === "missing") {
+        // Authored silence on a turn that owes a result is a missing answer, not a provider failure.
+        const result = await operation;
+        expect(result.meta.error).toEqual({
+          kind: "incomplete_turn",
+          message: MISSING_REPLY_NOTICE_TEXT,
+          fallbackSafe: false,
+        });
+        expect(result.meta.terminalReply).toEqual({ disposition: "empty" });
+        expect(supervisorSpawnMock).toHaveBeenCalledOnce();
+      } else if (disposition) {
         const result = await operation;
         expect(result.payloads).toBeUndefined();
         expect(result.meta.terminalReply).toEqual({ disposition });

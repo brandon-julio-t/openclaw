@@ -246,13 +246,26 @@ describe("runPreparedCliAgent context engine lifecycle", () => {
     );
   });
 
-  it.each(["", "NO_REPLY"])("rejects a result-required ordinary completion %j", async (text) => {
+  it("rejects an empty result-required ordinary completion", async () => {
     const context = buildPreparedContext(createContextEngine());
     context.params.terminalReplyExpectation = "result-required";
-    executeMock.mockResolvedValue({ text, rawText: text });
+    executeMock.mockResolvedValue({ text: "", rawText: "" });
 
     await expect(runPreparedCliAgent(context)).rejects.toMatchObject({
       reason: "empty_response",
+    });
+  });
+
+  it("settles a result-required ordinary completion NO_REPLY as a missing result", async () => {
+    const context = buildPreparedContext(createContextEngine());
+    context.params.terminalReplyExpectation = "result-required";
+    executeMock.mockResolvedValue({ text: "NO_REPLY", rawText: "NO_REPLY" });
+
+    const result = await runPreparedCliAgent(context);
+    expect(result.meta.error).toEqual({
+      kind: "incomplete_turn",
+      message: "No answer was returned. Ask again if you still need one.",
+      fallbackSafe: false,
     });
   });
 
