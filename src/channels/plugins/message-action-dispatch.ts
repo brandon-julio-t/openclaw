@@ -127,6 +127,8 @@ type ScheduledMessageActionAccess = {
   | {
       kind: "account";
       channelRequester?: NonNullable<MessageActionAuthorization["scheduled"]>["channelRequester"];
+      /** A read on a channel other than the creator's: delegated provider policy only. */
+      crossChannelRead?: true;
     }
 );
 
@@ -137,6 +139,7 @@ function resolveScheduledMessageActionAccess(params: {
   channel: string;
   actionParams: Record<string, unknown>;
   accountId?: string | null;
+  read?: boolean;
 }): ScheduledMessageActionAccess | undefined {
   const authority = params.authorization?.scheduled;
   if (!authority) {
@@ -154,6 +157,7 @@ function resolveScheduledMessageActionAccess(params: {
     params.channel,
     params.actionParams,
   );
+  const origin = policy.ownerOrigin;
   if (
     !params.accountId ||
     normalizeAccountId(params.accountId) !== (readAccount ?? policy.ownerAccountId)
@@ -180,13 +184,14 @@ function resolveScheduledMessageActionAccess(params: {
     }
     return { kind: "account", channelRequester: requester, assertCurrent };
   }
-  const origin = policy.ownerOrigin;
-  if (
-    !origin ||
-    origin.kind === "unknown" ||
-    origin.kind === "control-ui" ||
-    (origin.kind === "external" && normalizeMessageChannel(params.channel) !== origin.channel)
-  ) {
+  const otherChannel =
+    origin?.kind === "external" && normalizeMessageChannel(params.channel) !== origin.channel;
+  if (params.read && otherChannel) {
+    // Read-only: the destination provider's delegated policy decides, with the
+    // creator account and the grant's revocation still enforced.
+    return { kind: "account", crossChannelRead: true, assertCurrent };
+  }
+  if (!origin || origin.kind === "unknown" || origin.kind === "control-ui" || otherChannel) {
     throw new Error(
       `Scheduled ${params.channel}:${params.action} requires matching recorded creator origin.`,
     );
@@ -321,6 +326,7 @@ function prepareMessageActionReadContext(
           channel: ctx.channel,
           actionParams: ctx.params,
           accountId: ctx.accountId,
+          read: true,
         })
       : undefined;
   const origin = (
@@ -427,7 +433,8 @@ function resolveMessageActionConversationReadGate(
     if (
       params.enforcement.fenced &&
       params.enforcement.pluginTrust === "external" &&
-      !params.scheduledAccess &&
+      (!params.scheduledAccess ||
+        (params.scheduledAccess.kind === "account" && params.scheduledAccess.crossChannelRead)) &&
       !params.assertDashboardReadCurrent &&
       (!hasMatchingCurrentProviderContext(params.ctx) ||
         !hasMatchingCurrentAccountContext(params.ctx) ||

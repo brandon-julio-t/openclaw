@@ -561,7 +561,11 @@ describe("Gateway scheduled message actions through an installed Discord plugin"
           response,
           action === "pin" || mismatch === "account"
             ? "another creator account"
-            : "matching recorded creator origin",
+            : mismatch === "provider"
+              ? // A read on another channel gets the creator's delegated reach, which
+                // an installed plugin limits to its current conversation.
+                "current provider and account context"
+              : "matching recorded creator origin",
         );
         expect(fixture.httpRequests).toHaveLength(requestsBeforeMismatch);
       }),
