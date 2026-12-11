@@ -436,3 +436,43 @@ it.each([
     }
   },
 );
+
+// rg and grep exit 1 when a search matches nothing. A scheduled run whose last check found
+// nothing new ended quiet and was still stored as "Bash failed" (openclaw#218094).
+it.each([
+  {
+    command: `/bin/bash -lc "rg -n 'LIVE QC|silent' JOBS.md"`,
+    exitCode: 1,
+    output: "",
+    fails: false,
+  },
+  { command: "grep -q pending /workspace/queue.txt", exitCode: 1, output: "", fails: false },
+  {
+    command: "rg -n pattern missing.md",
+    exitCode: 2,
+    output: "missing.md: No such file",
+    fails: true,
+  },
+  { command: "rg -n pattern notes.md", exitCode: 1, output: "rg: warning", fails: true },
+  { command: `/bin/bash -lc "rg -l xero jobs | head -5"`, exitCode: 1, output: "", fails: true },
+  { command: "grep -c pending queue.txt; true", exitCode: 1, output: "", fails: true },
+  { command: `/bin/bash -lc "rg x $(cat list)"`, exitCode: 1, output: "", fails: true },
+  { command: "rm missing.txt", exitCode: 1, output: "", fails: true },
+])(
+  "treats $command exiting $exitCode as failed=$fails",
+  async ({ command: commandText, exitCode, output, fails }) => {
+    const params = await createParams();
+    params.observeToolTerminal = createContractToolTerminalObserver(params.runId);
+    const projector = await createProjector(params);
+    const item = createNativeCommandItem({ id: "search", command: commandText });
+    await notify(projector, { ...item, status: "inProgress", exitCode: null }, true);
+    await notify(projector, { ...item, status: "failed", exitCode, aggregatedOutput: output });
+
+    const { lastToolError } = projector.buildResult(buildEmptyToolTelemetry());
+    if (fails) {
+      expect(lastToolError).toMatchObject({ toolName: "bash" });
+    } else {
+      expect(lastToolError).toBeUndefined();
+    }
+  },
+);

@@ -33,6 +33,7 @@ import {
   itemToolArgs,
   itemToolError,
   isCommandBearingToolItem,
+  isConfirmedNoMatchSearch,
 } from "./event-projector-tool-items.js";
 import {
   collectDynamicToolContentText,
@@ -294,7 +295,9 @@ export class CodexToolProgressProjection {
   }): void {
     const executionStarted = params.status !== "blocked";
     const mutatingAction = executionStarted && isMutatingNativeToolItem(params.item);
-    const isFailure = isNonSuccessItemStatus(params.status);
+    const isFailure =
+      isNonSuccessItemStatus(params.status) &&
+      !isConfirmedNoMatchSearch(params.item, this.output.textByItem);
     const approvalTimeoutExplanation = this.approvalTimeoutExplanation(
       params.item.id,
       params.status,

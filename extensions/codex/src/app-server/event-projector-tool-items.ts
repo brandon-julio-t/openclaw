@@ -4,6 +4,7 @@ import {
   projectAgentToolActivity,
   type ToolProgressDetailMode,
 } from "openclaw/plugin-sdk/agent-harness-runtime";
+import { splitCommandArgs } from "openclaw/plugin-sdk/process-runtime";
 import { normalizeOptionalString } from "openclaw/plugin-sdk/string-coerce-runtime";
 import {
   auditNativeToolTerminalStatus,
@@ -294,6 +295,69 @@ export function itemToolError(
     return undefined;
   }
   return itemOutputText(item, outputTextByItem) ?? "codex native tool failed";
+}
+
+const NO_MATCH_SEARCH_PROGRAMS = new Set(["rg", "grep", "egrep", "fgrep"]);
+const SHELL_WRAPPERS = new Set(["bash", "sh", "zsh"]);
+
+// True when the command is one plain word list: no pipe, list, redirect or substitution outside
+// quotes, so its exit status is the searched program's own.
+function isSingleSimpleCommand(command: string): boolean {
+  let quote: "'" | '"' | undefined;
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i]!;
+    if (quote) {
+      if (ch === quote) {
+        quote = undefined;
+      } else if (quote === '"' && (ch === "`" || (ch === "$" && command[i + 1] === "("))) {
+        return false;
+      } else if (quote === '"' && ch === "\\") {
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === "\\") {
+      i += 1;
+    } else if (";&|<>`\n\r".includes(ch) || (ch === "$" && command[i + 1] === "(")) {
+      return false;
+    }
+  }
+  return quote === undefined;
+}
+
+function searchedArgv(command: string): string[] | undefined {
+  if (!isSingleSimpleCommand(command)) {
+    return undefined;
+  }
+  const argv = splitCommandArgs(command);
+  if (!argv?.length) {
+    return undefined;
+  }
+  const program = argv[0]!.split("/").pop()!;
+  if (SHELL_WRAPPERS.has(program) && argv.length === 3 && /^-l?c$/u.test(argv[1]!)) {
+    return searchedArgv(argv[2]!);
+  }
+  return argv;
+}
+
+/**
+ * rg and grep exit 1 when nothing matched. A single search that exits 1 with no output is a
+ * completed search with an empty answer, not a failed command.
+ */
+export function isConfirmedNoMatchSearch(
+  item: CodexThreadItem,
+  outputTextByItem?: ReadonlyMap<string, string>,
+): boolean {
+  if (item.type !== "commandExecution" || item.exitCode !== 1 || typeof item.command !== "string") {
+    return false;
+  }
+  if (itemObservedOutputText(item, outputTextByItem)?.trim()) {
+    return false;
+  }
+  const program = searchedArgv(item.command)?.[0]?.split("/").pop();
+  return program !== undefined && NO_MATCH_SEARCH_PROGRAMS.has(program);
 }
 
 export function itemMeta(
