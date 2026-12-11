@@ -62,6 +62,41 @@ describe("GOOGLE_GEMINI_PROVIDER_HOOKS.wrapStreamFn", () => {
   });
 });
 
+describe("GOOGLE_GEMINI_PROVIDER_HOOKS adaptive thinking on Interactions", () => {
+  it.each([
+    ["gemini-4-carbon", "adaptive", undefined],
+    ["gemini-4-hydrogen", "adaptive", undefined],
+    ["gemini-3-flash-preview", "adaptive", undefined],
+    ["gemini-4-carbon", "high", "high"],
+    ["gemini-2.5-flash", "adaptive", "high"],
+  ] as const)("sends %s at %s with thinking_level %s", (modelId, thinkingLevel, expected) => {
+    let payload: { generation_config: Record<string, unknown> } | undefined;
+    const wrapped = GOOGLE_GEMINI_PROVIDER_HOOKS.wrapStreamFn({
+      provider: "google",
+      modelId,
+      thinkingLevel,
+      // The agent runtime passes adaptive as high to the shared serializer.
+      streamFn: (model, _context, options) => {
+        payload = { generation_config: { thinking_level: "high", thinking_summaries: "auto" } };
+        options?.onPayload?.(payload as never, model as never);
+        return {} as never;
+      },
+    });
+    void wrapped(
+      {
+        api: "google-interactions",
+        provider: "google",
+        id: modelId,
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      } as never,
+      { messages: [] } as never,
+      {},
+    );
+    expect(payload?.generation_config.thinking_level).toBe(expected);
+    expect(payload?.generation_config.thinking_summaries).toBe("auto");
+  });
+});
+
 describe("GOOGLE_GEMINI_PROVIDER_HOOKS.classifyFailoverReason", () => {
   it.each([
     { provider: "google", code: "UNAVAILABLE", expected: "overloaded" },

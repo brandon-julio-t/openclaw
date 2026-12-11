@@ -122,6 +122,46 @@ describe("Google Interactions provider parity", () => {
   });
 
   it.each([
+    { id: "gemini-4-carbon", selected: "adaptive", expected: undefined },
+    { id: "gemini-4-hydrogen", selected: "adaptive", expected: undefined },
+    { id: "gemini-3-flash-preview", selected: "adaptive", expected: undefined },
+    { id: "gemini-4-carbon", selected: "high", expected: "high" },
+  ] as const)(
+    "serializes $id at $selected through the runner's lowered reasoning",
+    async ({ id, selected, expected }) => {
+      const requestModel = { ...model, id };
+      const provider = buildGoogleProvider();
+      const selectedStream = select(requestModel);
+      assert(selectedStream, "Google must own the Interactions stream");
+      const wrapped = provider.wrapStreamFn?.({
+        provider: "google",
+        modelId: id,
+        thinkingLevel: selected,
+        streamFn: selectedStream,
+      });
+      assert(wrapped, "Google must provide the transport wrapper");
+      const payloads: Array<{ generation_config?: Record<string, unknown> }> = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (_url: unknown, init?: RequestInit) => {
+          if (typeof init?.body !== "string") {
+            throw new Error("Expected serialized Interactions input");
+          }
+          payloads.push(JSON.parse(init.body));
+          return success();
+        }),
+      );
+      // The embedded runner lowers adaptive to high for agent-core (mapThinkingLevel), so the
+      // stream sees reasoning "high" while the wrapper keeps the original selection.
+      await (
+        await wrapped(requestModel, context, { apiKey: "synthetic-key", reasoning: "high" })
+      ).result();
+      expect(payloads[0]?.generation_config?.thinking_level).toBe(expected);
+      expect(payloads[0]?.generation_config?.thinking_summaries).toBe("auto");
+    },
+  );
+
+  it.each([
     { proxy: { mode: "explicit-proxy", url: "http://8.8.8.8:8080" } },
     { tls: { insecureSkipVerify: false } },
   ])("dispatches Interactions through managed request settings %j", async (request) => {

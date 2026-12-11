@@ -12,7 +12,10 @@ import {
   resolveGoogleServiceTier,
   resolveGoogleThinkingProfile,
 } from "./provider-policy.js";
-import { sanitizeGoogleThinkingPayload } from "./thinking-api.js";
+import {
+  isGoogleGemini3ThinkingLevelModel,
+  sanitizeGoogleThinkingPayload,
+} from "./thinking-api.js";
 
 export const GOOGLE_GEMINI_PROVIDER_HOOKS = {
   ...buildProviderReplayFamilyHooks({ family: "google-gemini" }),
@@ -33,6 +36,18 @@ export const GOOGLE_GEMINI_PROVIDER_HOOKS = {
           modelId: stripGoogleProviderPrefix(model.id).replace(/^models\//u, ""),
           thinkingLevel: ctx.thinkingLevel,
         });
+      }
+      const generationConfig = payload.generation_config;
+      if (
+        model.api === "google-interactions" &&
+        ctx.thinkingLevel === "adaptive" &&
+        isGoogleGemini3ThinkingLevelModel(stripGoogleProviderPrefix(model.id)) &&
+        generationConfig &&
+        typeof generationConfig === "object"
+      ) {
+        // The agent runtime lowers adaptive to high; Gemini 3 and 4 adaptive omits the level
+        // so Google applies the model's own default, matching GenerateContent above.
+        delete (generationConfig as Record<string, unknown>).thinking_level;
       }
       if (
         model.api === "google-interactions" &&
