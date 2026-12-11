@@ -7,6 +7,7 @@ import {
 import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import { danger, warn } from "openclaw/plugin-sdk/runtime-env";
 import { enqueueRoutedSystemEvent } from "openclaw/plugin-sdk/system-event-runtime";
+import { resolveSlackAccount } from "../../accounts.js";
 import { migrateSlackChannelConfig } from "../../channel-migration.js";
 import { resolveSlackChannelLabel } from "../channel-config.js";
 import type { SlackMonitorContext } from "../context.js";
@@ -53,6 +54,10 @@ export function registerSlackChannelEvents(params: {
           return;
         }
 
+        if (kind === "created" && channelId) {
+          await joinCreatedSlackChannel({ runtimeContext, channelId, client: eventScope?.client });
+        }
+
         const label = resolveSlackChannelLabel({
           channelId,
           channelName,
@@ -66,6 +71,29 @@ export function registerSlackChannelEvents(params: {
           contextKey: `slack:channel:${eventScope ? `${eventScope.teamId}:` : ""}${kind}:${channelId ?? channelName ?? "unknown"}:${eventId}`,
         });
       },
+    );
+  }
+}
+
+async function joinCreatedSlackChannel(params: {
+  runtimeContext: SlackMonitorContext;
+  channelId: string;
+  client?: AllMiddlewareArgs["client"];
+}) {
+  const { runtimeContext, channelId } = params;
+  const account = resolveSlackAccount({
+    cfg: runtimeContext.cfg,
+    accountId: runtimeContext.accountId,
+  });
+  if (account.config.autoJoinPublicChannels !== true) {
+    return;
+  }
+  try {
+    // channel_created only fires for public channels; joining needs the channels:join bot scope.
+    await (params.client ?? runtimeContext.app.client).conversations.join({ channel: channelId });
+  } catch (err) {
+    runtimeContext.runtime.log?.(
+      warn(`[slack] Auto-join of new channel ${channelId} failed: ${formatErrorMessage(err)}`),
     );
   }
 }

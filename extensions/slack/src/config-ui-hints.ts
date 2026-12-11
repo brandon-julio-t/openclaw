@@ -70,6 +70,10 @@ export const slackChannelConfigUiHints = {
     label: "Slack Channel Join Introduction",
     help: "Post one brief, room-specific introduction when the bot joins an allowed Slack channel (default: true). Account settings override the channel-wide setting.",
   },
+  autoJoinPublicChannels: {
+    label: "Slack Auto-Join New Public Channels",
+    help: "Join each public channel created after the bot starts, so channel reads and replies work without a manual invite (default: false). Requires the channels:join bot scope. Channel policy still applies, and joinIntro controls whether the bot introduces itself.",
+  },
   allowBots: {
     label: "Slack Allow Bot Messages",
     help: 'Allow bot-authored messages to trigger Slack replies (default: true). Set false to disable bot-triggered turns, or "mentions" to require a mention. Channel access, mention, owner-presence, and loop-protection rules still apply; accessible bot-authored context remains available independently.',

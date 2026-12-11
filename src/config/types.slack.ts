@@ -113,6 +113,8 @@ export type SlackAccountConfig = Omit<
   ChannelReactionConfig<SlackReactionNotificationMode, never, string, true> & {
     /** Post a room-specific introduction when joining a group. Default: true. */
     joinIntro?: boolean;
+    /** Join each newly created public channel (needs the channels:join bot scope). Default: false. */
+    autoJoinPublicChannels?: boolean;
     /** @deprecated Doctor-only legacy input. */
     identity?: "bot" | "user";
     /** @deprecated Doctor-only legacy input. */

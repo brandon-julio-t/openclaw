@@ -87,6 +87,7 @@ const SlackAccountSchema = z
   .object({
     ...accountShape,
     joinIntro: z.boolean().optional(),
+    autoJoinPublicChannels: z.boolean().optional(),
     postAs: SlackIdentitySchema.optional(),
     mode: z.enum(["socket", "http", "relay"]).optional(),
     relay: SlackRelaySchema.optional(),

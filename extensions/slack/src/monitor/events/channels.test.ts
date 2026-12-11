@@ -105,6 +105,72 @@ describe("registerSlackChannelEvents", () => {
     });
   });
 
+  describe("autoJoinPublicChannels", () => {
+    function createJoinContext(slackConfig: Record<string, unknown>) {
+      const channelContext = createChannelContext();
+      const join = vi.fn(async () => ({ ok: true }));
+      channelContext.ctx.cfg = {
+        channels: { slack: slackConfig },
+      } as typeof channelContext.ctx.cfg;
+      (channelContext.ctx.app as { client?: unknown }).client = { conversations: { join } };
+      return { ...channelContext, join };
+    }
+
+    it("joins a newly created public channel when enabled", async () => {
+      const { getCreatedHandler, join } = createJoinContext({ autoJoinPublicChannels: true });
+
+      await requireChannelHandler(getCreatedHandler())({
+        event: { channel: { id: "C9", name: "new-room" } },
+        body: { event_id: "Ev-join-1" },
+      });
+
+      expect(join).toHaveBeenCalledWith({ channel: "C9" });
+      expect(enqueueSystemEventMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not join by default", async () => {
+      const { getCreatedHandler, join } = createJoinContext({});
+
+      await requireChannelHandler(getCreatedHandler())({
+        event: { channel: { id: "C9", name: "new-room" } },
+        body: { event_id: "Ev-join-2" },
+      });
+
+      expect(join).not.toHaveBeenCalled();
+    });
+
+    it("does not join renamed channels or channels denied by policy", async () => {
+      const { ctx, getHandler, join } = createJoinContext({ autoJoinPublicChannels: true });
+
+      await requireChannelHandler(getHandler("channel_rename"))({
+        event: { channel: { id: "C9", name: "old", name_normalized: "renamed" } },
+        body: { event_id: "Ev-join-3" },
+      });
+      ctx.isChannelAllowed = () => false;
+      await requireChannelHandler(getHandler("channel_created"))({
+        event: { channel: { id: "C10", name: "blocked" } },
+        body: { event_id: "Ev-join-4" },
+      });
+
+      expect(join).not.toHaveBeenCalled();
+    });
+
+    it("still reports the new channel when the join fails", async () => {
+      const { ctx, getCreatedHandler, join } = createJoinContext({ autoJoinPublicChannels: true });
+      const log = vi.fn();
+      ctx.runtime.log = log;
+      join.mockRejectedValueOnce(new Error("missing_scope"));
+
+      await requireChannelHandler(getCreatedHandler())({
+        event: { channel: { id: "C9", name: "new-room" } },
+        body: { event_id: "Ev-join-5" },
+      });
+
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("missing_scope"));
+      expect(enqueueSystemEventMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("keeps enterprise channel notifications isolated by listener workspace", async () => {
     const { ctx, getHandler } = createChannelContext();
     ctx.installationIdentity = {
