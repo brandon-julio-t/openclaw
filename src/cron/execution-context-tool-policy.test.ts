@@ -300,6 +300,16 @@ describe("scheduled automations scope", () => {
     expect(await callError(automations, { action: "runs", jobId: "sibling-job" })).toContain(
       SCOPE_ERROR,
     );
+    // A model that tries to schedule a new check-back is pointed at next_check and stays blocked.
+    for (const params of [
+      { action: "plan", names: ["check-again-later"] },
+      { action: "add", job: { name: "check-again-later" } },
+    ]) {
+      const refusal = await callError(automations, params);
+      expect(refusal).toContain(SCOPE_ERROR);
+      expect(refusal).toContain('To check again later, use action "next_check"');
+      expect(refusal).toContain("next_check, scratch_get, scratch_set, record_result");
+    }
     expect(dispatched()).toEqual([]);
     expect(consumeCronNextCheckProposal("run-1", "job-1")).toBe(300_000);
   });

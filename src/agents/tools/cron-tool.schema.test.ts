@@ -101,6 +101,12 @@ describe("cron model schema regressions", () => {
     await expect(
       scheduled.execute("other-job", { action: "remove", jobId: "other" }),
     ).rejects.toThrow("Automations tool is restricted to the current automation.");
+    // No active run here, so the hint names only what this scheduled scope still allows.
+    const refusal = await scheduled.execute("add", { action: "add" }).catch(String);
+    expect(refusal).toContain(
+      "Allowed here: status, list, get, remove or runs on this automation.",
+    );
+    expect(refusal).not.toContain("next_check");
     expect(callGatewayMock).not.toHaveBeenCalled();
     await scheduled.execute("own-job", { action: "remove", jobId: "current" });
     expect(callGatewayMock).toHaveBeenCalledWith(

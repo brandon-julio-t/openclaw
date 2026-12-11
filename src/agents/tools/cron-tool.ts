@@ -108,6 +108,23 @@ const CRON_RUN_ENQUEUE_TIMEOUT_MS = 60_000;
 
 const CRON_SELF_REMOVE_SCOPE_ERROR = "Automations tool is restricted to the current automation.";
 
+// Name what still works so a model inside a run can recover, e.g. re-check later with next_check
+// instead of trying to schedule a new automation. Invocation actions are named only when this run
+// can use them.
+function cronSelfRemoveScopeError(caps: { activeRun: boolean; nextCheckEnabled: boolean }) {
+  const recovery = caps.nextCheckEnabled
+    ? ' To check again later, use action "next_check" (for example in: "5m").'
+    : "";
+  const allowed = [
+    "status",
+    "list",
+    ...(caps.nextCheckEnabled ? ["next_check"] : []),
+    ...(caps.activeRun ? ["scratch_get", "scratch_set", "record_result"] : []),
+    "get, remove or runs on this automation",
+  ].join(", ");
+  return `${CRON_SELF_REMOVE_SCOPE_ERROR}${recovery} Allowed here: ${allowed}.`;
+}
+
 function readCronSelfRemoveOnlyJobId(opts: CronToolOptions | undefined) {
   return opts?.selfRemoveOnlyJobId?.trim() || undefined;
 }
@@ -116,6 +133,7 @@ function assertCronSelfRemoveScope(
   opts: CronToolOptions | undefined,
   action: string,
   params: Record<string, unknown>,
+  caps: { activeRun: boolean; nextCheckEnabled: boolean },
 ) {
   const selfRemoveOnlyJobId = readCronSelfRemoveOnlyJobId(opts);
   if (!selfRemoveOnlyJobId || action === "status" || action === "list") {
@@ -130,7 +148,7 @@ function assertCronSelfRemoveScope(
       return;
     }
   }
-  throw new Error(CRON_SELF_REMOVE_SCOPE_ERROR);
+  throw new Error(cronSelfRemoveScopeError(caps));
 }
 
 export function createCronTool(opts?: CronToolOptions): AnyAgentTool {
@@ -199,7 +217,7 @@ export function createCronTool(opts?: CronToolOptions): AnyAgentTool {
           "This turn can only list, get, update, run, remove, or bind automations. Use the Automations page for other actions.",
         );
       }
-      assertCronSelfRemoveScope(opts, action, params);
+      assertCronSelfRemoveScope(opts, action, params, { activeRun, nextCheckEnabled });
       if (action === "plan") {
         return jsonResult(creationPlans.declare(params.slots, params.names));
       }
