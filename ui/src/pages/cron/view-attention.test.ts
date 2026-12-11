@@ -68,3 +68,23 @@ it("shows a run already in progress rather than implying that scheduling stopped
   expect(warning?.textContent).toContain("A new run is in progress");
   expect(warning?.textContent).not.toContain("No further run");
 });
+
+it("labels a retained outcome as the previous run's while a new run is going", async () => {
+  const running = { runningAtMs: 10 };
+  for (const [state, title] of [
+    [{ lastRunStatus: "error", lastError: "Previous failure" }, "Previous run failed"],
+    [
+      { lastMeaningfulResult: { outcome: "needs_attention", summary: "Check two chats", atMs: 1 } },
+      "Previous run: Needs attention",
+    ],
+  ] as const) {
+    const container = await renderView({
+      editingJob: createJob("running", { state: { ...state, ...running } }),
+      detailTab: "history",
+    });
+    const notice = container.querySelector(".cron-failure-details");
+    expect(notice?.querySelector("strong")?.textContent).toBe(title);
+    expect(notice?.classList.contains("cron-failure-details--previous")).toBe(true);
+    expect(notice?.getAttribute("role")).toBe("status");
+  }
+});

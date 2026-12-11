@@ -54,6 +54,16 @@ export function DetailView(
     // refreshes reach its child accessor without remounting the open panel.
     return job && resolveCronJobAttention(job) ? { job } : undefined;
   };
+  const runsInProgress = (job: CronJob) =>
+    isCronJobRunning(job)
+      ? [
+          {
+            ...job,
+            runningAtMs: job.state.runningAtMs,
+            model: job.payload.kind === "agentTurn" ? job.payload.model : undefined,
+          },
+        ]
+      : [];
   const historyEmptyHint = () => {
     const job = selectedJob();
     return props.canManage &&
@@ -129,11 +139,7 @@ export function DetailView(
                   <RunHistory
                     {...props}
                     job={job()}
-                    runsInProgress={
-                      isCronJobRunning(job())
-                        ? [{ ...job(), runningAtMs: job().state.runningAtMs }]
-                        : []
-                    }
+                    runsInProgress={runsInProgress(job())}
                     title={t("cron.detail.historyTitle")}
                     emptyHint={historyEmptyHint()}
                     conditionActivity={conditionActivity()}

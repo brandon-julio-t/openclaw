@@ -227,6 +227,26 @@ describe("cron view run history", () => {
     expect(container.textContent).not.toContain("No activity yet.");
   });
 
+  it("shows how long a run in progress has taken and its pinned model", async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 7, 5) });
+    try {
+      const container = await renderView(
+        {
+          editingJob: createCronViewJob("job-1", {
+            payload: { kind: "agentTurn", message: "review", model: "openai/gpt-5.5" },
+            state: { runningAtMs: Date.UTC(2026, 11, 11, 7, 0) },
+          }),
+          runsState: "ready",
+        },
+        "job",
+      );
+      const facts = entryText(container.querySelector(".cron-run-entry")!, "facts");
+      expect(facts).toBe("5m · openai/gpt-5.5");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows empty guidance only for settled history and offers recovery after failure", async () => {
     for (const runsState of ["idle", "pending", "failed"] as const) {
       for (const runsQuery of ["", "fail"]) {

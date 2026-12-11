@@ -681,6 +681,16 @@
   cursor: var(--cursor-action);
 }
 
+.cron-failure-details--previous,
+.cron-failure-details--previous .cron-failure-details__outcome,
+.cron-failure-details--previous .cron-failure-details__toggle {
+  color: var(--muted);
+}
+
+.cron-failure-details--previous .cron-failure-details__dot {
+  background: var(--muted);
+}
+
 .cron-failure-details__toggle:hover {
   background: color-mix(in srgb, var(--danger) 9%, var(--bg-content, var(--bg)));
 }
