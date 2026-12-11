@@ -3,6 +3,7 @@ import type {
   ModelDefinitionConfig,
   ModelProviderConfig,
 } from "openclaw/plugin-sdk/provider-model-shared";
+import { GOOGLE_MODEL_DEFAULTS } from "./model-profiles/defaults.generated.js";
 import manifest from "./openclaw.plugin.json" with { type: "json" };
 
 const GOOGLE_VERTEX_BASE_URL = "https://{location}-aiplatform.googleapis.com";
@@ -15,7 +16,11 @@ export const GOOGLE_GEMINI_MANIFEST_PROVIDER = buildManifestModelProviderConfig(
     models: declaredCatalog.models.filter((model) => model.inference?.chat !== false),
   },
 });
-const GOOGLE_GEMINI_TEXT_MODELS = GOOGLE_GEMINI_MANIFEST_PROVIDER.models;
+// Profile-owned defaults keep standalone builders on the same default as the admitted catalog.
+const GOOGLE_GEMINI_TEXT_MODELS = GOOGLE_GEMINI_MANIFEST_PROVIDER.models.map((model) => {
+  const defaults = GOOGLE_MODEL_DEFAULTS.find((entry) => entry.id === model.id);
+  return defaults ? { ...model, compat: { ...model.compat, ...defaults.compat } } : model;
+});
 export const GOOGLE_GEMINI_TEXT_MODEL_BY_ID = new Map(
   GOOGLE_GEMINI_TEXT_MODELS.map((model) => [model.id, model]),
 );

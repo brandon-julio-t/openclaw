@@ -17,6 +17,10 @@ const EXPECTED: Record<string, { levels: string[]; defaultLevel: string }> = {
   "deepseek/deepseek-v4-flash": deepSeekV4(),
   "deepseek/deepseek-v4-flash-vision-exp": deepSeekV4(),
   "deepseek/deepseek-v4-pro": deepSeekV4(),
+  // Google documents high as the default when thinking_level is omitted:
+  // https://ai.google.dev/gemini-api/docs/thinking
+  "google/gemini-4-hydrogen": geminiHighDefault(),
+  "google/gemini-4-neon": geminiHighDefault(),
   "kimi/k3": kimiK3(true),
   "kimi/k3-256k": kimiK3(true),
   "kimi/k3.1-pro": kimiK3(false),
@@ -77,6 +81,10 @@ function mistralReasoning() {
     levels: ["off", "minimal", "low", "medium", "adaptive", "high", "xhigh", "max"],
     defaultLevel: "off",
   };
+}
+
+function geminiHighDefault() {
+  return { levels: ["off", "low", "medium", "adaptive", "high"], defaultLevel: "high" };
 }
 
 function deepSeekV4() {

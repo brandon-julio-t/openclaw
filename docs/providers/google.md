@@ -200,6 +200,8 @@ supported. See [Google's model documentation](https://ai.google.dev/gemini-api/d
 and output, and up to 65,536 output tokens by default. Google accepts text,
 image, video, audio, and PDF input. Thinking levels are low, medium, and high;
 xhigh currently sends high. Like Argon, it supports implicit context caching only.
+Hydrogen and `google/gemini-4-neon` default to high thinking, matching
+[Google's default](https://ai.google.dev/gemini-api/docs/thinking) when no level is set.
 The catalog prices it at Google's paid-tier rates per million tokens: $1.50 input,
 $7.50 output (thinking tokens included), and $0.075 cached input. See
 [Google's model documentation](https://ai.google.dev/gemini-api/docs/models/gemini-4-hydrogen)

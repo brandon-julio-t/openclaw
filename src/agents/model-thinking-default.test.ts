@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { parseAgentProfileV2Yaml, type AgentProfileV2Resource } from "agentprofiles";
 import { assert, describe, expect, it, vi } from "vitest";
 import type { ThinkLevel } from "../auto-reply/thinking.shared.js";
@@ -5,8 +7,10 @@ import type { OpenClawConfig } from "../config/types.js";
 import type { Model } from "../llm/types.js";
 import { createAssistantMessageEventStream } from "../llm/utils/event-stream.js";
 import { loadPluginRegistryHandle } from "../plugins/loader.js";
+import type { PluginManifest } from "../plugins/manifest-types.js";
 import { loadPluginMetadataSnapshot } from "../plugins/plugin-metadata-snapshot.js";
 import { createPluginMetadataSnapshotFixture } from "../plugins/plugin-metadata.test-support.js";
+import { prepareProviderManifestModelDefaults } from "../plugins/provider-manifest-defaults.js";
 import { resolveDirectBundledProviderPolicySurface } from "../plugins/provider-policy-surface.js";
 import { disposePluginRegistryInstances } from "../plugins/runtime.js";
 import { withOpenClawTestState } from "../test-utils/openclaw-test-state.js";
@@ -1171,4 +1175,78 @@ it("uses the registered Qwen owner for the selected profile defaults", async () 
       await disposePluginRegistryInstances(registry);
     }
   });
+});
+
+describe("Gemini 4 Neon and Hydrogen profile default", () => {
+  const googleManifest = JSON.parse(
+    fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../extensions/google/openclaw.plugin.json"),
+      "utf8",
+    ),
+  ) as PluginManifest;
+  // Google's documented default when no thinking level is set:
+  // https://ai.google.dev/gemini-api/docs/thinking
+  const { modelCatalog } = prepareProviderManifestModelDefaults({
+    pluginId: googleManifest.id,
+    origin: "bundled",
+    providerCatalogEntry: googleManifest.providerCatalogEntry,
+    providerDiscoverySource: googleManifest.providerCatalogEntry,
+    modelCatalog: googleManifest.modelCatalog,
+  });
+  const googleCatalog = modelCatalog?.providers?.google;
+  const bundledRow = (id: string): ModelCatalogEntry => {
+    const row = googleCatalog?.models.find((model) => model.id === id);
+    if (!row || !googleCatalog) {
+      throw new Error(`Missing bundled Google row ${id}`);
+    }
+    return {
+      ...row,
+      provider: "google",
+      name: row.name ?? id,
+      api: row.api ?? googleCatalog.api,
+      baseUrl: row.baseUrl ?? googleCatalog.baseUrl,
+    } as ModelCatalogEntry;
+  };
+  const cases: Array<{ modelId: string; level?: ThinkLevel; expected: ThinkLevel }> = [
+    { modelId: "gemini-4-neon", expected: "high" },
+    { modelId: "gemini-4-hydrogen", expected: "high" },
+    { modelId: "gemini-4-neon", level: "medium", expected: "medium" },
+    { modelId: "gemini-4-hydrogen", level: "adaptive", expected: "adaptive" },
+    { modelId: "gemini-4-carbon", expected: "medium" },
+    { modelId: "gemini-4-argon", expected: "medium" },
+  ];
+
+  it.each(cases)(
+    "selects $expected for $modelId with level $level in sessions and standalone runs",
+    ({ modelId, level, expected }) => {
+      const model = bundledRow(modelId);
+      const preparedModelProfile = prepareCandidateModelProfile({
+        provider: "google",
+        modelId,
+        wireModelId: modelId,
+        runtime: "openclaw",
+      });
+      const input = {
+        cfg: {},
+        provider: "google",
+        model: modelId,
+        catalog: [model],
+        agentRuntime: "openclaw",
+        level,
+        preparedModelProfile,
+      };
+      expect(resolveThinkingSelection(input)).toMatchObject({ level: expected });
+      expect(
+        resolveInitialThinkLevel({
+          config: {},
+          provider: "google",
+          modelId,
+          model,
+          agentRuntime: "openclaw",
+          requested: level,
+          preparedModelProfile,
+        }),
+      ).toBe(expected);
+    },
+  );
 });
