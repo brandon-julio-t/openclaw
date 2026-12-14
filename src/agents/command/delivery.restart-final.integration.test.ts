@@ -123,6 +123,7 @@ it.each(
         "restart-retained-owner-revoked",
         "restart-retained-grant-handoff-replaced",
         "restart-retained-lifecycle",
+        "restart-rejected-attachment",
         "restart-retained-missing-reference",
         "restart-retained-recovered-handoff-revoked",
         "restart-source-unavailable",
@@ -139,7 +140,9 @@ it.each(
   ),
 )(
   "fences $boundary at $handoff and leaves only valid recovery custody",
-  async ({ boundary, handoff }) => {
+  async ({ boundary: scenario, handoff }) => {
+    const rejected = scenario === "restart-rejected-attachment";
+    const boundary = rejected ? "restart-retained-lifecycle" : scenario;
     const { state, admins, context, cfg, activatePolicy, retire } = expectDefined(
       ingress,
       "admin ingress",
@@ -209,7 +212,13 @@ it.each(
       updatedAt: Date.now(),
     };
     await replaceSessionEntry(target, entry);
-    const payloads = [{ text: "Captured final answer" }, { text: "Final detail" }];
+    const payloads = [
+      { text: "Captured final answer" },
+      {
+        text: "Final detail",
+        ...(rejected ? { mediaUrl: path.join(state.stateDir, "private-missing.xlsx") } : {}),
+      },
+    ];
     for (const payload of boundary.endsWith("replaced") ? payloads : []) {
       setReplyPayloadMetadata(payload, {
         sessionWriterDeliveryAuthority: {
@@ -419,9 +428,23 @@ it.each(
           boundary === "restart-retained-lifecycle" ||
           boundary === "restart-retained-grant-handoff-replaced" ||
           boundary === "restart-retained-recovered-handoff-revoked");
+      const checkRecovery = () => {
+        if (rejected) {
+          expect(loadSessionEntry(target)?.pendingFinalDelivery?.rejectedAttachmentIndexes).toEqual(
+            [2],
+          );
+          expect(writes).toEqual([
+            "Captured final answer",
+            expect.stringContaining("Final detail\n⚠️ Attachment 1"),
+          ]);
+          expect(writes.join("")).not.toContain("private-missing");
+        } else {
+          expect(writes).toEqual(mayRecover ? ["Captured final answer", "Final detail"] : []);
+        }
+      };
       held = false;
       await recover();
-      expect(writes).toEqual(mayRecover ? ["Captured final answer", "Final detail"] : []);
+      checkRecovery();
       expect(await loadPendingDeliveries(state.stateDir)).toHaveLength(0);
       if (recoverable) {
         expect(olderQueueRows).toHaveLength(0);
@@ -437,7 +460,7 @@ it.each(
         ]);
       }
       await recover();
-      expect(writes).toEqual(mayRecover ? ["Captured final answer", "Final detail"] : []);
+      checkRecovery();
     } finally {
       controller.abort();
       release.resolve();

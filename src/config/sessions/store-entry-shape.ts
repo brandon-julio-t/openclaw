@@ -182,12 +182,18 @@ export function normalizePendingFinalDelivery(
   const intentId = normalizeOptionalString(value.intentId);
   const sourceRunId = normalizeOptionalString(value.sourceRunId);
   const deliveries = normalizePendingFinalDeliveries(value.deliveries);
+  const rejectedAttachmentIndexes = Array.isArray(value.rejectedAttachmentIndexes)
+    ? value.rejectedAttachmentIndexes.filter(
+        (index): index is number => Number.isSafeInteger(index) && index >= 0,
+      )
+    : undefined;
   const base = {
     createdAt,
     ...(isRecord(value.context) ? { context: value.context } : {}),
     ...(intentId ? { intentId } : {}),
     ...(sourceRunId ? { sourceRunId } : {}),
     ...(deliveries ? { deliveries } : {}),
+    ...(rejectedAttachmentIndexes?.length ? { rejectedAttachmentIndexes } : {}),
   };
   if (value.kind === "transport-only") {
     return { kind: "transport-only", ...base };

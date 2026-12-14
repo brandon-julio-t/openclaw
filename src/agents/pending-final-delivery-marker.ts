@@ -4,6 +4,7 @@ import {
   getReplyPayloadMetadata,
   setReplyPayloadMetadata,
   type ReplyPayload,
+  type ReplyPayloadMetadata,
 } from "../auto-reply/reply-payload.js";
 import { normalizePendingFinalDeliveryPayloads } from "../auto-reply/reply/pending-final-delivery.js";
 import { applySessionEntryReplacements } from "../config/sessions/session-accessor.js";
@@ -176,4 +177,45 @@ export function advancePendingFinalDeliveryCompletion(params: {
       });
     }
   }
+}
+
+export async function recordRejectedAttachments(
+  completion: ReplyPayloadMetadata["pendingFinalDeliveryCompletion"],
+  indexes: number[],
+  assertCurrent?: () => void,
+) {
+  if (!completion || !indexes.length) {
+    return;
+  }
+  const { agentId, sessionKey, sessionId, storePath, intentId, deliveryId } = completion;
+  await applySessionEntryReplacements<void>({
+    agentId,
+    sessionKeys: [sessionKey],
+    storePath,
+    assertCommitAllowed: assertCurrent,
+    requireWriteSuccess: true,
+    update: (entries) => {
+      const current = entries.find((entry) => entry.sessionKey === sessionKey)?.entry;
+      const pending = current?.pendingFinalDelivery;
+      if (
+        current?.sessionId !== sessionId ||
+        pending?.intentId !== intentId ||
+        !pending.deliveries?.some((entry) => entry.id === deliveryId && entry.state === "prepared")
+      ) {
+        throw new Error("Attachment delivery is no longer current");
+      }
+      return {
+        result: undefined,
+        replacements: [
+          {
+            sessionKey,
+            entry: {
+              ...current,
+              pendingFinalDelivery: { ...pending, rejectedAttachmentIndexes: indexes },
+            },
+          },
+        ],
+      };
+    },
+  });
 }

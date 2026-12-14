@@ -1,7 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReplyPayload } from "../../auto-reply/reply-payload.js";
+import {
+  setReplyPayloadMetadata,
+  appendReplyMediaFailures,
+  type ReplyPayload,
+} from "../../auto-reply/reply-payload.js";
 import type { createReplyMediaPathNormalizer } from "../../auto-reply/reply/reply-media-paths.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { deliverOutboundPayloads } from "../../infra/outbound/deliver.js";
@@ -258,7 +262,15 @@ describe("deliverAgentCommandResult payload normalization", () => {
       };
       const blocked = await deliverMediaReplyForTest({
         ...params,
-        opts: { runtimePolicySessionKey: "agent:main:slack:default:direct:guest" },
+        opts: {
+          runtimePolicySessionKey: "agent:main:slack:default:direct:guest",
+          bestEffortDeliver: true,
+        },
+      });
+      expect(blocked.deliveryStatus).toMatchObject({
+        status: "failed",
+        succeeded: false,
+        reason: "attachment_preflight_failed",
       });
       expect(blocked.payloads.flatMap((payload) => payload.mediaUrls ?? [])).toEqual([]);
       expect(blocked.payloads.some((payload) => Boolean(payload.mediaUrl))).toBe(false);
@@ -363,6 +375,48 @@ describe("deliverAgentCommandResult payload normalization", () => {
       expect(deliverySignal?.reason).toBe(controller.signal.reason);
     }
   });
+
+  it.each([false, true])(
+    "keeps attachment rejection separate from restart after intent=%s",
+    async (hasIntent) => {
+      const controller = new AbortController();
+      const onDeliveryResult = vi.fn();
+      const failure = { code: "file-not-found", kind: "document", label: "missing.xlsx" } as const;
+      const payload = setReplyPayloadMetadata(
+        { text: appendReplyMediaFailures("Answer", [failure]) },
+        { assistantMediaFailures: [failure] },
+      );
+      outboundMock.mockImplementationOnce(async (request) => {
+        if (hasIntent) {
+          request.onDeliveryIntent?.({
+            id: "intent-before-restart",
+            channel: "slack",
+            to: "channel:C123",
+            queuePolicy: "required",
+          });
+        }
+        controller.abort(createAgentRunRestartAbortError());
+        request.abortSignal?.throwIfAborted();
+        return sentMessage;
+      });
+      const delivery = deliverForTest({
+        payloads: [payload],
+        opts: { abortSignal: controller.signal },
+        onDeliveryResult,
+      });
+      if (hasIntent) {
+        await expect(delivery).rejects.toThrow("Attachment failed validation");
+        expect(onDeliveryResult).toHaveBeenCalledTimes(1);
+        expect(onDeliveryResult.mock.calls[0]?.[0].deliveryStatus).toMatchObject({
+          status: "partial_failed",
+          resultCount: 1,
+        });
+      } else {
+        await expect(delivery).rejects.toThrow("agent run aborted for restart");
+        expect(onDeliveryResult).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it("carries the session key identity through durable final delivery", async () => {
     await deliverForTest({
@@ -596,6 +650,102 @@ describe("deliverAgentCommandResult payload normalization", () => {
     expect(outboundArgs().identity).toEqual({ name: "Default", emoji: ":robot_face:" });
     expect(delivered.deliverySucceeded).toBe(true);
     expectOutboundPayloads({ mediaUrls: ["/tmp/generated-image.png"], delivery });
+  });
+
+  it.each([
+    "answer",
+    "warning",
+    "suppressed",
+    "duplicate",
+    "other-route",
+    "transport",
+    "sent-warning",
+    "warning-transport",
+  ])("accounts for rejected attachments alongside %s", async (scenario) => {
+    const failure = { code: "file-not-found", kind: "document", label: "missing.xlsx" } as const;
+    const source = "/tmp/missing.xlsx";
+    const answer = scenario.startsWith("warning") ? undefined : "Answer";
+    const payload = setReplyPayloadMetadata(
+      { text: appendReplyMediaFailures(answer, [failure]) },
+      {
+        assistantMediaFailures: [failure],
+        assistantMediaFailureSources: new Map([[failure, source]]),
+      },
+    );
+    outboundMock.mockImplementationOnce(async (params) => {
+      if (scenario === "suppressed") {
+        params.onPayloadDeliveryOutcome?.({
+          index: 0,
+          status: "suppressed",
+          reason: "cancelled_by_message_sending_hook",
+        });
+        return [];
+      }
+      if (scenario === "transport" || scenario === "warning-transport") {
+        params.onPayloadDeliveryOutcome?.({
+          index: 0,
+          status: "failed",
+          stage: "platform_send",
+          sentBeforeError: scenario === "transport",
+          error: new Error("second chunk failed"),
+        });
+        return scenario === "transport" ? sentMessage : [];
+      }
+      params.onPayloadDeliveryOutcome?.({ index: 0, status: "sent", results: sentMessage });
+      return sentMessage;
+    });
+    const onDeliveryResult = vi.fn();
+    const delivered = await deliverForTest({
+      payloads: [payload],
+      opts: { bestEffortDeliver: true },
+      onDeliveryResult,
+      ...(scenario === "sent-warning" ? { sentTarget: { text: payload.text } } : {}),
+      ...(scenario === "duplicate" || scenario === "other-route"
+        ? {
+            sentTarget: {
+              mediaUrls: [source],
+              text: answer,
+              to: scenario === "duplicate" ? "channel:C123" : "channel:other",
+            },
+          }
+        : {}),
+    });
+    if (scenario === "duplicate") {
+      expect(delivered.deliveryStatus?.status).toBe("suppressed");
+      expect(outboundMock).not.toHaveBeenCalled();
+      return;
+    }
+    if (scenario === "sent-warning") {
+      expect(outboundMock).not.toHaveBeenCalled();
+      expect(delivered.deliveryStatus).toMatchObject({
+        status: "failed",
+        attempted: false,
+        succeeded: false,
+        reason: "attachment_preflight_failed",
+      });
+      return;
+    }
+    expectOutboundPayloads({
+      text: appendReplyMediaFailures(answer, [{ ...failure, label: "Attachment 1" }]),
+    });
+    const partial = !scenario.startsWith("warning") && scenario !== "suppressed";
+    expect(delivered.deliveryStatus).toMatchObject({
+      status: partial ? "partial_failed" : "failed",
+      succeeded: partial ? "partial" : false,
+      ...(scenario.endsWith("transport")
+        ? { errorMessage: "second chunk failed" }
+        : { reason: "attachment_preflight_failed" }),
+    });
+    expect(delivered.deliverySucceeded).toBe(false);
+    expect(onDeliveryResult).toHaveBeenCalledTimes(1);
+    const index = answer ? 1 : 0;
+    expect(delivered.deliveryStatus?.payloadOutcomes).toHaveLength(index + 1);
+    expect(onDeliveryResult.mock.calls[0]?.[1][index]).toEqual({ text: "", isError: true });
+    expect(delivered.deliveryStatus?.payloadOutcomes?.at(-1)).toMatchObject({
+      index,
+      status: "failed",
+      sentBeforeError: false,
+    });
   });
 
   it("dedupes delivered file media before normalization can add a failure warning", async () => {

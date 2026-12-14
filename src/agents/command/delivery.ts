@@ -7,6 +7,8 @@ import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import {
   copyReplyPayloadMetadata,
   type ReplyPayload,
+  type ReplyMediaFailure,
+  getReplyPayloadMetadata,
   formatBtwTextForExternalDelivery,
 } from "../../auto-reply/reply-payload.js";
 import { attachMcpConnectChannelAction } from "../../auto-reply/reply/mcp-channel-actions.js";
@@ -47,15 +49,22 @@ import {
   type NormalizedOutboundPayload,
   projectOutboundPayloadPlanForDelivery,
   projectOutboundPayloadPlanForJson,
-  projectOutboundPayloadPlanForOutbound,
 } from "../../infra/outbound/payloads.js";
 import type { OutboundSessionContext } from "../../infra/outbound/session-context.js";
 import { hasReplyPayloadContent } from "../../interactive/payload.js";
 import { getResolvedLoggerSettings } from "../../logging/logger.js";
+import { normalizeMediaReferenceForComparison } from "../../media/media-reference-comparison.js";
 import { type RuntimeEnv, writeRuntimeJson, writeRuntimeStdout } from "../../runtime.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { normalizeSentMediaUrlsForDelivery } from "../delivery-evidence-values.js";
 import { isNestedAgentLane } from "../lanes.js";
+import { recordRejectedAttachments } from "../pending-final-delivery-marker.js";
+import {
+  prepareCommandAttachments,
+  attachmentFailureStatus,
+  attachmentError,
+  reconcileMediaFailures,
+} from "./delivery-attachments.js";
 import {
   createAgentCommandDeliveryGuard,
   createRestartOnlyAbortSignal,
@@ -422,6 +431,7 @@ export async function deliverAgentCommandResult(
       payload.text?.trim() ? [payload.text] : [],
     );
   };
+  const deliveredWarnings = new Set<ReplyMediaFailure>();
   const filterDeliveredPayloads = async (
     replyPayloads: ReplyPayload[],
     normalizeMediaPaths?: (payload: ReplyPayload) => Promise<ReplyPayload>,
@@ -470,8 +480,18 @@ export async function deliverAgentCommandResult(
       sentMediaUrls: normalizedSentMediaUrls,
     });
 
-    return mediaFiltered.flatMap((candidate) => {
-      if (hasEnabledDeliveryOperation(candidate)) {
+    const sentMedia = new Set(normalizedSentMediaUrls.map(normalizeMediaReferenceForComparison));
+    return mediaFiltered.flatMap((original) => {
+      if (hasEnabledDeliveryOperation(original)) {
+        return [original];
+      }
+      const candidate = reconcileMediaFailures(
+        original,
+        sentMedia,
+        exactRouteSentTexts,
+        deliveredWarnings,
+      );
+      if (getReplyPayloadMetadata(candidate)?.assistantMediaFailures?.length) {
         return [candidate];
       }
       const effectiveCandidateText =
@@ -528,7 +548,12 @@ export async function deliverAgentCommandResult(
     mediaNormalization.normalizeMediaPaths,
   );
   params.assertDeliveryCurrent?.();
-  const outboundPayloadPlan = createOutboundPayloadPlan(mediaNormalizedReplyPayloads);
+  const attachments = prepareCommandAttachments(
+    createOutboundPayloadPlan(mediaNormalizedReplyPayloads),
+    shouldFilterDeliveredPayloads,
+    deliveredWarnings,
+  );
+  const outboundPayloadPlan = attachments.prepared;
   const normalizedPayloads = projectOutboundPayloadPlanForJson(outboundPayloadPlan);
   const localErrorText = new Map<string, string>();
   if (opts.local) {
@@ -577,7 +602,32 @@ export async function deliverAgentCommandResult(
     throw toErrorObject(strictPreDeliveryError, "Non-Error thrown");
   }
 
-  const deliveryPayloads = projectOutboundPayloadPlanForOutbound(outboundPayloadPlan);
+  const completion = resolvePendingFinalDeliveryCompletion(payloads);
+  if (attachments.rejected.length) {
+    await recordRejectedAttachments(completion, attachments.rejected, params.assertDeliveryCurrent);
+    params.assertDeliveryCurrent?.();
+  }
+  const deliveryPayloads = attachments.payloads;
+  const failAttachments = (
+    transport?: AgentCommandDeliveryStatus,
+    error: unknown = new Error(attachmentError),
+  ) => {
+    const delivered = completeDelivery(
+      attachmentFailureStatus(attachments, transport),
+      false,
+      !bestEffortDeliver,
+    );
+    if (!bestEffortDeliver) {
+      throw error;
+    }
+    if (!opts.json && !deliveryLoggedError) {
+      logDeliveryError(error);
+    }
+    return delivered;
+  };
+  if (!deliveryPayloads.length && attachments.rejected.length) {
+    return failAttachments();
+  }
   if (deliveryPayloads.length === 0) {
     deliveryStatus = deliveryRequested
       ? (deliveryStatus ??
@@ -617,7 +667,6 @@ export async function deliverAgentCommandResult(
   if (deliveryChannel && !isInternalMessageChannel(deliveryChannel)) {
     if (deliveryTarget && !deliveryStatus) {
       params.assertDeliveryCurrent?.();
-      const completion = resolvePendingFinalDeliveryCompletion(payloads);
       const assertPlatformSendCurrent = createAgentCommandDeliveryGuard(params, completion);
       const restartAbort = createRestartOnlyAbortSignal(opts.abortSignal);
       let send: DurableSendResult;
@@ -669,6 +718,9 @@ export async function deliverAgentCommandResult(
         throw restartAbort.signal.reason;
       }
       deliveryStatus = deliveryStatusFromDurableSend(send);
+      if (attachments.rejected.length) {
+        return failAttachments(deliveryStatus, "error" in send ? send.error : undefined);
+      }
       if (!bestEffortDeliver && (send.status === "failed" || send.status === "partial_failed")) {
         completeDelivery(deliveryStatus, false, true);
         throw send.error;

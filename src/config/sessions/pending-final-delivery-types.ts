@@ -5,6 +5,7 @@ export type PendingFinalDeliveryState = {
   context?: DeliveryContext;
   intentId?: string;
   sourceRunId?: string;
+  rejectedAttachmentIndexes?: number[];
   deliveries?: Array<{
     id: string;
     state: "prepared" | "queued" | "delivered" | "suppressed" | "unknown";
