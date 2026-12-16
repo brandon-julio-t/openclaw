@@ -261,6 +261,8 @@ export async function persistCliAssistantTranscript(params: {
   nativeIdentity?: { cliSessionId: string; externalId: string };
   sourceReplyCheckpointKey?: string;
   interim?: true;
+  /** An interim row written before more work; it persists as a keyed commentary segment. */
+  progress?: true;
   timestamp?: number;
   nativeReplies?: Iterable<CliNativeReply | CliPreToolText>;
   /** The switch view this run's reseed was served; the final reply records it. */
@@ -322,6 +324,7 @@ export async function persistCliAssistantTranscript(params: {
           : {
               nativeIdentity: { cliSessionId: reply.cliSessionId, externalId: reply.externalId },
               interim: true as const,
+              ...(reply.progress && { progress: true as const }),
             }),
         stopReason: params.stopReason,
         timestamp: reply.timestamp,
@@ -429,6 +432,16 @@ export async function persistCliAssistantTranscript(params: {
                 replacementText: params.text,
                 source: "segment",
                 itemId: runParams.runId,
+              },
+            }
+          : {}),
+        // Progress before more work is commentary, so Keep commentary applies to it.
+        ...(!usageOnly && params.progress
+          ? {
+              openclawStreamFallback: {
+                replacementText: params.text,
+                source: "segment",
+                itemId: idempotencyKey,
               },
             }
           : {}),

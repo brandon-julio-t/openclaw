@@ -263,6 +263,7 @@ it.each([
     const history = await loadCliSessionHistoryMessages({ sessionTarget: target });
     expect(history).toHaveLength(2);
     for (const [i, text] of texts.entries()) {
+      expect(history[i]).not.toHaveProperty("openclawStreamFallback");
       expect(history[i]).toMatchObject({
         content: [{ type: "text", text }],
         __openclaw: {
@@ -356,4 +357,51 @@ it.each([
   expect(index.count).toBe(3);
   expect(index.rows(0, 3).map((row) => row.local_seq)).toEqual([null, null, 1]);
   index.close();
+});
+
+// Text Claude wrote before a tool call is progress, so Keep commentary can hide it.
+it("keys a completed turn's pre-tool text as commentary and keeps the answer", async () => {
+  const { target, context } = await prepareHistoryRun("progress", "progress-run");
+  context.params.messageChannel = "webchat";
+  const progress: CliNativeReply = {
+    timestamp: 1,
+    cliSessionId: "native",
+    externalId: "progress-uuid",
+    text: "Let me check the prices.",
+  };
+  const answer: CliNativeReply = {
+    ...progress,
+    timestamp: 2,
+    externalId: "final-uuid",
+    text: "Done.",
+  };
+  execute.mockImplementationOnce(async (_context, _session, options) => {
+    options?.onNativeReply?.(progress);
+    options?.onNativeReply?.(answer);
+    return {
+      text: "Done.",
+      rawFinalText: "Done.",
+      sessionId: "native",
+      resumeCheckpointId: "final-uuid",
+    };
+  });
+  const result = await runPreparedCliAgent(context);
+  expect(result.payloads?.map((payload) => payload.text)).toEqual(["Done."]);
+  const local = (await loadTranscriptEvents(target)).flatMap((event) =>
+    typeof event === "object" && event !== null && "message" in event ? [event.message] : [],
+  );
+  expect(local).toHaveLength(2);
+  expect(local[0]).toMatchObject({
+    content: [{ type: "text", text: progress.text }],
+    idempotencyKey: "cli-assistant:progress-run:interim:native:progress-uuid",
+    openclawStreamFallback: {
+      source: "segment",
+      itemId: "cli-assistant:progress-run:interim:native:progress-uuid",
+    },
+  });
+  expect(local[1]).toMatchObject({
+    content: [{ type: "text", text: "Done." }],
+    __openclaw: { importedFrom: "claude-cli", externalId: "final-uuid" },
+  });
+  expect(local[1]).not.toHaveProperty("openclawStreamFallback");
 });
