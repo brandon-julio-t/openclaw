@@ -12,7 +12,10 @@ import { resolveRunStartupPhase } from "../../agents/embedded-agent-runner/execu
 import type { DeferredEmbeddedRunLifecycleManager } from "../../agents/embedded-agent-runner/run/deferred-lifecycle-owner.js";
 import type { RunEmbeddedAgentParams } from "../../agents/embedded-agent-runner/run/params.js";
 import { FailoverError } from "../../agents/failover-error.js";
-import { appendProviderErrorDetail } from "../../agents/failover/assistant-request-failure-copy.js";
+import {
+  appendProviderErrorDetail,
+  renderCompletedWorkGuidance,
+} from "../../agents/failover/assistant-request-failure-copy.js";
 import { classifyFailoverReason } from "../../agents/failover/classify.js";
 import { resolveReplyFailoverFacts } from "../../agents/failover/request-error-facts.js";
 import type { FailoverReason } from "../../agents/failover/signal.js";
@@ -591,10 +594,16 @@ async function executeAgentTurnInternalLoop(
       const failure = runResult.payloads?.find(
         (payload) => payload.isError && payload.failure?.failoverReason === candidateReason,
       )?.failure;
+      // The turn already acted or messaged the person before the limit, so a plain retry
+      // could repeat that work.
+      const workMayHaveCompleted =
+        toolExecutionStarted || runResult.didSendViaMessagingTool === true;
       runResult.payloads = [
         markAgentRunFailureReplyPayload({
           text: withDetail(
-            formattedErrorCandidate,
+            workMayHaveCompleted
+              ? `${formattedErrorCandidate} ${renderCompletedWorkGuidance()}`
+              : formattedErrorCandidate,
             providerFailure?.rawError ?? errorCandidate,
             candidateReason,
           ),

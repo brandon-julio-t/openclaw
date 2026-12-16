@@ -104,7 +104,7 @@ export function renderSpecificProviderAccessFailureCopy(
   return failure && renderClassifiedAssistantRequestFailureCopy({ code: failure });
 }
 
-function renderCompletedWorkGuidance(retryAt?: string): string {
+export function renderCompletedWorkGuidance(retryAt?: string): string {
   return `Check the conversation for completed work before trying again${retryAt ? ` after ${retryAt}` : ""}.`;
 }
 

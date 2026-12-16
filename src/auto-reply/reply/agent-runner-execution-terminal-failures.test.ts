@@ -10,6 +10,7 @@ import { FailoverError } from "../../agents/failover-error.js";
 import { MODEL_CHAT_REJECTED_CODE } from "../../agents/failover/error.js";
 import { formatBillingErrorMessage } from "../../agents/failover/user-copy.js";
 import {
+  createMissingReplyNotice,
   MISSING_REPLY_NOTICE_TEXT,
   MISSING_REPLY_SIDE_EFFECT_NOTICE_TEXT,
 } from "../../agents/reply-completion.js";
@@ -690,3 +691,36 @@ it.each(["off", "on", "full", "control-ui"] as const)(
     );
   },
 );
+
+it.each([
+  {
+    name: "after the turn already messaged the person",
+    sent: { didSendViaMessagingTool: true, messagingToolSentTexts: ["Ranking usage now."] },
+    expected:
+      "⚠️ You've hit your 5-hour limit · resets 6am (UTC) Check the conversation for completed work before trying again.",
+  },
+  {
+    name: "when nothing was sent first",
+    sent: {},
+    expected: "⚠️ You've hit your 5-hour limit · resets 6am (UTC)",
+  },
+])("explains a CLI usage limit that ends a turn $name", async ({ sent, expected }) => {
+  const rawError = "You've hit your 5-hour limit · resets 6am (UTC)";
+  state.runWithModelFallbackMock.mockResolvedValueOnce({
+    result: {
+      payloads: [createMissingReplyNotice()],
+      ...sent,
+      meta: {
+        error: { kind: "incomplete_turn", message: rawError, fallbackSafe: false },
+        terminalReply: { disposition: "empty" },
+        terminalReplyExpectation: "result-required",
+      },
+    },
+    provider: "anthropic",
+    model: "claude-opus-5-5",
+    attempts: [],
+  });
+  const result = await runTurn(createRunAgentTurnParams(createFollowupRun()));
+  assert(result.kind === "success");
+  expect(result.runResult.payloads?.map((payload) => payload.text)).toEqual([expected]);
+});
