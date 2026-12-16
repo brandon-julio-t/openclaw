@@ -418,6 +418,97 @@ describe("native inference context", () => {
     rejects(after, "closed");
   });
 
+  describe("when Codex carries its base prompt in input", () => {
+    const tools = { type: "additional_tools", role: "developer", tools: [] };
+    const base = { type: "message", role: "developer", content: "native base" };
+    const user = { type: "message", role: "user", content: "hello" };
+    const parentItem = (text: string) => ({
+      type: "message",
+      role: "developer",
+      content: [{ type: "input_text", text }],
+    });
+    const inputRequest = (
+      threadId: string,
+      generation: string,
+      input: JsonObject[],
+      extra: JsonObject = {},
+    ): JsonObject => {
+      const { instructions: _instructions, ...body } = request(threadId, generation);
+      return { ...body, input, ...extra };
+    };
+    const output = { type: "function_call_output", call_id: "call", output: "one" };
+
+    it("keeps parent context in the cacheable prefix as history grows", async () => {
+      const { register, prepare } = fixture();
+      const parent = await register("persona A");
+      const first = prepare(inputRequest("root", parent.generation, [tools, base, user])).body;
+      const next = prepare(
+        inputRequest("root", parent.generation, [tools, base, user, output]),
+      ).body;
+      expect(first).not.toHaveProperty("instructions");
+      expect(first.input).toEqual([tools, base, parentItem("persona A"), user]);
+      expect((next.input as JsonObject[]).slice(0, 4)).toEqual(first.input);
+    });
+
+    it("does not repeat parent context in a WebSocket delta", async () => {
+      const { register, prepare } = fixture();
+      const parent = await register("persona A");
+      prepare(inputRequest("root", parent.generation, [tools, base, user]));
+      const delta = inputRequest("root", parent.generation, [output], {
+        previous_response_id: "one",
+      });
+      expect(prepare(delta).body).toEqual(delta);
+    });
+
+    it("adds parent context to the first delta after a startup prewarm", async () => {
+      const { register, prepare } = fixture();
+      const parent = await register("persona A");
+      prepare(inputRequest("root", parent.generation, [tools, base, user]));
+      prepare(
+        wire(
+          { thread_id: "root", request_kind: "prewarm" },
+          { thread_id: "root" },
+          { generate: false, input: [tools, base] },
+        ),
+      );
+      const delta = inputRequest("root", parent.generation, [user], {
+        previous_response_id: "warm",
+      });
+      expect(prepare(delta).body.input).toEqual([parentItem("persona A"), user]);
+    });
+
+    it("replaces changed parent context instead of keeping both", async () => {
+      const { register, prepare } = fixture();
+      const before = await register("persona A");
+      prepare(inputRequest("root", before.generation, [tools, base, user]));
+      const after = await register("persona B");
+      const input = [tools, base, user, output];
+      expect(prepare(inputRequest("root", after.generation, input)).body.input).toEqual([
+        tools,
+        base,
+        parentItem("persona B"),
+        user,
+        output,
+      ]);
+      const removed = await register("");
+      expect(prepare(inputRequest("root", removed.generation, input)).body.input).toEqual(input);
+    });
+
+    it("reuses the exact parent prefix in a fork", async () => {
+      const { context, register, prepare } = fixture();
+      const parent = await register("persona A");
+      const prepared = prepare(inputRequest("root", parent.generation, [tools, base, user])).body;
+      parent.release();
+      const fork = await forkContext(context);
+      const question = { type: "message", role: "user", content: "side question" };
+      const forked = prepare(
+        inputRequest("fork", fork.generation, [tools, base, user, question]),
+      ).body;
+      expect(forked).not.toHaveProperty("instructions");
+      expect(forked.input).toEqual([...(prepared.input as JsonObject[]), question]);
+    });
+  });
+
   it("requires exact physical owner, root identity and admitted generation", async () => {
     const authority = new AbortController();
     const { register, prepare, rejects } = fixture(() => authority.signal.throwIfAborted());

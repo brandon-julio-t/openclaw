@@ -795,11 +795,22 @@ describe("private inference WebSocket relay", () => {
       }
       const expected = {
         ...body,
-        instructions: withInstructions ? "native base\n\nsynthetic persona" : "synthetic persona",
+        ...(withInstructions ? { instructions: "native base\n\nsynthetic persona" } : {}),
         type: "response.create",
         previous_response_id: "previous",
       };
-      expect(received).toEqual([expected, { ...expected, input: [] }]);
+      const persona = {
+        type: "message",
+        role: "developer",
+        content: [{ type: "input_text", text: "synthetic persona" }],
+      };
+      const nativeInput = Array.isArray(body.input) ? body.input : [];
+      expect(received).toEqual([
+        withInstructions
+          ? expected
+          : { ...expected, input: [nativeInput[0], persona, ...nativeInput.slice(1)] },
+        { ...expected, input: [] },
+      ]);
       expect(transport.dials).toEqual(["wss://api.openai.com/v1/responses"]);
       expect(transport.resolve).toHaveBeenCalledTimes(proxied ? 0 : 1);
       if (proxied) {

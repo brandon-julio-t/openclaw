@@ -4,7 +4,7 @@ import { toErrorObject } from "openclaw/plugin-sdk/error-runtime";
 import { boundedJsonUtf8Bytes } from "openclaw/plugin-sdk/text-utility-runtime";
 import { defineCodexBuildState } from "../build-state.js";
 import { readCodexInferenceMetadata, type CodexInferenceMetadata } from "./inference-metadata.js";
-import { isJsonObject, type JsonObject } from "./protocol.js";
+import { isJsonObject, type JsonObject, type JsonValue } from "./protocol.js";
 
 export { CODEX_INFERENCE_GENERATION_KEY } from "./inference-metadata.js";
 
@@ -76,9 +76,27 @@ function retainRequest(prefix: PreparedPrefix, body: JsonObject, wireBytes: numb
   retained.bytes += bytes;
 }
 
+/** Places parent context right after the native tool declarations and base instructions. */
+function withInputInstructions(input: JsonValue[], text: string): JsonValue[] {
+  let index = 0;
+  for (const type of ["additional_tools", "message"]) {
+    const item = input[index];
+    if (isJsonObject(item) && item.role === "developer" && (item.type ?? "message") === type) {
+      index += 1;
+    }
+  }
+  return input.toSpliced(index, 0, {
+    type: "message",
+    role: "developer",
+    content: [{ type: "input_text", text }],
+  });
+}
+
 type Registration = {
   generation: string;
   text: string;
+  /** The current response chain already carries `text` in its input. */
+  textInInput?: boolean;
   forkPrefix?: JsonObject;
   denyToolCalls: boolean;
   streamParams?: CodexInferenceStreamParams;
@@ -258,6 +276,9 @@ export function createCodexInferenceContext(assertClientCurrent: () => void) {
         body.generate === false &&
         generation == null
       ) {
+        if (registration) {
+          registration.textInInput = false;
+        }
         return { body, assertCurrent: assertOpen, signal: undefined };
       }
       if (!registration || generation !== registration.generation) {
@@ -270,7 +291,15 @@ export function createCodexInferenceContext(assertClientCurrent: () => void) {
         if (instructions !== undefined && typeof instructions !== "string") {
           throw new Error("Codex inference request has invalid top-level instructions");
         }
-        if (registration.text) {
+        if (registration.text && instructions === undefined && Array.isArray(body.input)) {
+          // Codex omits top-level instructions for models that never cache them and carries its
+          // base prompt in input. Follow it, so parent context stays in the cacheable prefix.
+          // Releasing a registration closes its WebSocket, so a delta never spans two contexts.
+          if (body.previous_response_id == null || !registration.textInInput) {
+            preparedBody = { ...body, input: withInputInstructions(body.input, registration.text) };
+            registration.textInInput = true;
+          }
+        } else if (registration.text) {
           preparedBody = {
             ...body,
             instructions:
@@ -286,8 +315,8 @@ export function createCodexInferenceContext(assertClientCurrent: () => void) {
           ? prefix.input.find((item) => isJsonObject(item) && item.type === "additional_tools")
           : prefix?.inputTools;
         const input =
-          prefix && Array.isArray(body.input)
-            ? body.input.map((item) =>
+          prefix && Array.isArray(preparedBody.input)
+            ? preparedBody.input.map((item) =>
                 isJsonObject(inputTools) && isJsonObject(item) && item.type === "additional_tools"
                   ? inputTools
                   : item,
