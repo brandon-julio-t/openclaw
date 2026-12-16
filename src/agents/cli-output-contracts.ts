@@ -56,6 +56,10 @@ export type CliOutput = {
   sessionId?: string;
   resumeCheckpointId?: string | null;
   usage?: CliUsage;
+  /**
+   * Terminal cumulative turn usage for billing, persisted transcript accounting and turn
+   * diagnostics; context accounting keeps using `usage`, the latest model call.
+   */
   diagnosticUsage?: NormalizedUsage;
   childRuns?: { nativeSessionId?: string; runs: Array<[string, string] | null> };
   toolSummary?: ToolSummaryTrace;

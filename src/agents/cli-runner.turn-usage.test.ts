@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterAll, expect, it, onTestFinished, vi } from "vitest";
 import { setReplyPayloadMetadata } from "../auto-reply/reply-payload.js";
 import { resolveSettledSessionGoalTokens } from "../config/sessions/goals-transitions.js";
-import { loadTranscriptEvents } from "../config/sessions/session-accessor.js";
+import { loadSessionEntry, loadTranscriptEvents } from "../config/sessions/session-accessor.js";
 import { upsertSessionEntry } from "../plugin-sdk/session-store-runtime.js";
 import {
   initializeGlobalHookRunner,
@@ -18,6 +18,7 @@ import { buildPreparedCliRunContext, requireRecord } from "./cli-runner.test-hel
 import { readClaudeChildUsage } from "./cli-runner/claude-child-usage.js";
 import { buildCliAssistantTranscriptUsage } from "./cli-runner/cli-run-transcript.js";
 import { resolveClaudeCliProjectDirForWorkspace } from "./command/claude-cli-project-dir.js";
+import { updateSessionStoreAfterAgentRun } from "./command/session-store.js";
 import {
   persistCliTurnTranscript,
   resolveCliTranscriptReplyText,
@@ -115,6 +116,41 @@ it.each(["interim", "final"] as const)(
     ).toBe(kind === "final" ? 12 : undefined);
   },
 );
+
+it("reports the terminal Claude turn usage in run metadata and the session row", async () => {
+  const { context, sessionTarget } = await createTurn();
+  executePreparedCliRunMock.mockResolvedValue({ text: "done", rawText: "done", ...measured });
+  const result = await runPreparedCliAgent(context);
+
+  // Live context metadata stays on the latest model call; billing usage spans the turn.
+  expect(result.meta.agentMeta?.lastCallUsage).toMatchObject({ output: 1, cacheRead: 27_376 });
+  expect(result.meta.agentMeta?.usage).toEqual({
+    input: 6,
+    output: 77,
+    cacheRead: 54_631,
+    contextUsage: { state: "unavailable" },
+  });
+  await updateSessionStoreAfterAgentRun({
+    cfg: {},
+    agentId: "main",
+    agentDir: path.join(context.workspaceDir, "agent-dir"),
+    sessionId: sessionTarget.sessionId,
+    sessionKey: sessionTarget.sessionKey,
+    storePath: sessionTarget.storePath,
+    sessionStore: {
+      [sessionTarget.sessionKey]: { sessionId: sessionTarget.sessionId, updatedAt: Date.now() },
+    },
+    defaultProvider: "claude-cli",
+    defaultModel: "claude-sonnet-5",
+    result,
+  });
+  expect(loadSessionEntry(sessionTarget)).toMatchObject({
+    inputTokens: 6,
+    outputTokens: 77,
+    // Context size stays the latest call: its prompt plus output.
+    totalTokens: 27_379,
+  });
+});
 
 it("persists the terminal Claude turn usage for a multi-call turn", async () => {
   const { context, messages: readMessages } = await createTurn();
