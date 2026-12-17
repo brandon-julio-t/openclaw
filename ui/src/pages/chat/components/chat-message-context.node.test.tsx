@@ -101,3 +101,24 @@ it.each([
     expect(container.querySelector(".msg-meta__tokens")?.textContent).toBe("↑250k");
   },
 );
+
+it.each(["delivery-mirror", "automation-result", "gateway-injected"])(
+  "does not present the %s transcript row as a model",
+  (transcriptModel) => {
+    const transcriptRow = {
+      ...historyMessage({ input: 0, output: 0 }, 2000),
+      provider: "openclaw",
+      model: transcriptModel,
+    };
+    const modelReply = {
+      ...historyMessage({ input: 1000, output: 10 }),
+      provider: "openai",
+      model: "gpt-5.5",
+    };
+
+    expect(renderHistory([transcriptRow]).querySelector(".msg-meta__model")).toBeNull();
+    expect(
+      renderHistory([modelReply, transcriptRow]).querySelector(".msg-meta__model")?.textContent,
+    ).toBe("gpt-5.5");
+  },
+);
