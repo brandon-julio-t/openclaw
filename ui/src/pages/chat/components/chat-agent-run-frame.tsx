@@ -236,6 +236,7 @@ function prepareFrame(frame: AgentRunFrameRenderItem, opts: AgentRunFrameOptions
     replyShared: firstAssistant?.replyShared,
     replyTurnSource: firstAssistant?.replyTurnSource,
     replyCurrentSource: firstAssistant?.replyCurrentSource,
+    deliveredReplyModel: representative?.deliveredReplyModel,
     messages:
       fragment && !fragment.first && !fragment.last
         ? (groups[0]?.messages ?? [])

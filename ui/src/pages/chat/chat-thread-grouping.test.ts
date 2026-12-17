@@ -21,6 +21,7 @@ import { groupMessages } from "./chat-thread-grouping.ts";
 import { buildItems, type CachedChatItemsProps } from "./chat-thread.test-support.ts";
 import { resetChatThreadState } from "./chat-thread.ts";
 import { collapseCompletedTurnWork, coalesceActivityRuns } from "./chat-turn-presentation.ts";
+import { extractGroupMeta } from "./components/chat-message-timestamp-view.tsx";
 
 const sessionKey = "agent:main:dashboard:answers";
 const cli: MessageClientSource = { id: "cli", mode: "cli", displayName: "Release helper" };
@@ -716,3 +717,68 @@ it("times completed work only against the run that owns it", () => {
   expect(durationFor("run-user")).toBe(7_000);
   expect(durationFor("announce:v1:child-a")).toBe(7_000);
 });
+
+it.each([true, false])(
+  "attributes a delivered reply to the model that sent it (tool calls shown: %s)",
+  (showToolCalls) => {
+    let timestamp = 0;
+    const ask = (content: string) => ({ role: "user", content, timestamp: ++timestamp });
+    const send = (id: string, model: string, runId?: string) => ({
+      role: "assistant",
+      provider: "openai",
+      model,
+      content: [{ type: "toolCall", id, name: "message", arguments: { action: "send" } }],
+      timestamp: ++timestamp,
+      ...(runId ? { __openclaw: { runId } } : {}),
+    });
+    const delivered = (reply: string, source: { toolCallId?: string; runId?: string }) => ({
+      role: "assistant",
+      provider: "openclaw",
+      model: "delivery-mirror",
+      ...(source.toolCallId
+        ? {
+            openclawDeliveryMirror: {
+              kind: "message-tool-source-reply",
+              final: true,
+              sourceTurnId: `turn-${source.toolCallId}`,
+              toolCallId: source.toolCallId,
+            },
+          }
+        : {}),
+      ...(source.runId ? { __openclaw: { runId: source.runId } } : {}),
+      content: [{ type: "text", text: reply }],
+      timestamp: ++timestamp,
+    });
+    const groups = groupsOf(
+      buildItems({
+        showToolCalls,
+        messages: [
+          ask("First?"),
+          send("call-1", "gpt-5.5"),
+          delivered("Linked to its call.", { toolCallId: "call-1" }),
+          ask("Second?"),
+          send("call-2", "gpt-5.4", "run-web"),
+          delivered("Linked to its run.", { runId: "run-web" }),
+          ask("Third?"),
+          send("call-3", "gpt-5.5", "run-fallback"),
+          send("call-4", "gpt-5.4", "run-fallback"),
+          delivered("Linked to a run with two models.", { runId: "run-fallback" }),
+          ask("Fourth?"),
+          delivered("Sender not in history.", { toolCallId: "call-missing" }),
+        ],
+      }),
+    );
+    const modelFor = (reply: string) => {
+      const group = groups.find(({ messages }) =>
+        messages.some(({ message: entry }) => JSON.stringify(entry).includes(reply)),
+      );
+      expect(group).toBeDefined();
+      return (group && extractGroupMeta(group, null)?.model) ?? null;
+    };
+
+    expect(modelFor("Linked to its call.")).toBe("gpt-5.5");
+    expect(modelFor("Linked to its run.")).toBe("gpt-5.4");
+    expect(modelFor("Linked to a run with two models.")).toBeNull();
+    expect(modelFor("Sender not in history.")).toBeNull();
+  },
+);

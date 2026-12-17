@@ -130,6 +130,7 @@ function sameMessageGroup(previous: MessageGroup, next: MessageGroup): boolean {
     previous.replyShared === next.replyShared &&
     sameReplySource(previous.replyTurnSource, next.replyTurnSource) &&
     sameReplySource(previous.replyCurrentSource, next.replyCurrentSource) &&
+    previous.deliveredReplyModel === next.deliveredReplyModel &&
     previous.isStreaming === next.isStreaming &&
     previous.visibleContent === next.visibleContent &&
     previous.startsActivityGroup === next.startsActivityGroup &&
