@@ -224,6 +224,7 @@ export function extractGroupMeta(
     }
   }
 
+  model ??= group.deliveredReplyModel ?? null;
   if (usageUnavailable) {
     return {
       usageUnavailable: true,

@@ -29,6 +29,7 @@ import { formatCompactTokenCount } from "../../lib/format.ts";
 import { placeAutomationCardsAtTurnEnd } from "./chat-automation-card-placement.ts";
 import { hasAutomationActivity } from "./chat-automation-projection-loader.ts";
 import { promptTokens } from "./chat-context-growth.ts";
+import { attributeDeliveredReplyModels } from "./chat-delivered-reply-model.ts";
 import { fallbackSpeedLabel } from "./chat-fallback-speed.ts";
 import {
   buildCompactionActivityItem,
@@ -520,12 +521,15 @@ export function buildChatItems(
   }
   settleHandoff();
   const group = (source: ChatItem[], onset?: Extract<ChatItem, { kind: "stream" }>) =>
-    groupChatDisplayItems(
-      props,
-      placeAutomationCardsAtTurnEnd(source),
-      hiddenKeys.size ? hiddenKeys : undefined,
-      facts,
-      onset,
+    attributeDeliveredReplyModels(
+      groupChatDisplayItems(
+        props,
+        placeAutomationCardsAtTurnEnd(source),
+        hiddenKeys.size ? hiddenKeys : undefined,
+        facts,
+        onset,
+      ),
+      props.messages,
     );
   if (mode === "history") {
     return group(items);

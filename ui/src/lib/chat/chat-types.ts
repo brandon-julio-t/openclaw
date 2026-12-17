@@ -381,6 +381,7 @@ export type MessageGroup = {
   replyShared?: true;
   replyTurnSource?: { message: unknown; key: string };
   replyCurrentSource?: { message: unknown; key: string };
+  deliveredReplyModel?: string;
   messages: Array<{
     message: unknown;
     key: string;
