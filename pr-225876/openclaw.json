@@ -1,0 +1,52 @@
+{
+  "gateway": {
+    "mode": "local",
+    "port": 38931,
+    "bind": "loopback",
+    "auth": {
+      "mode": "token",
+      "token": "proof-token"
+    },
+    "controlUi": {
+      "root": "<dist/control-ui built from the revision under test>"
+    }
+  },
+  "messages": {
+    "visibleReplies": "message_tool"
+  },
+  "agents": {
+    "defaults": {
+      "model": {
+        "primary": "fake/demo-model"
+      },
+      "workspace": "<temp dir>"
+    }
+  },
+  "models": {
+    "providers": {
+      "fake": {
+        "baseUrl": "http://127.0.0.1:38930/v1",
+        "apiKey": "fake",
+        "api": "openai-responses",
+        "models": [
+          {
+            "id": "demo-model",
+            "name": "Demo Model",
+            "contextWindow": 200000,
+            "maxTokens": 4096,
+            "input": [
+              "text"
+            ],
+            "reasoning": false,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          }
+        ]
+      }
+    }
+  }
+}
