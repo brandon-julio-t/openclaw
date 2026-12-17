@@ -319,6 +319,18 @@ export function collectRecoveryInventory(params: {
       )
     ) {
       classify("protected", "awaiting-later-completed-update");
+    } else if (
+      !runOutcome &&
+      refs.some(({ target }) => {
+        const live = statMigrationPath(target.sqlitePath, { bigint: true });
+        return (
+          target.databaseIdentity !== undefined &&
+          live?.isFile() &&
+          String(live.ino) !== target.databaseIdentity.ino
+        );
+      })
+    ) {
+      classify("protected", "destination-replaced");
     } else if (refs.some(({ move }) => !move.artifact)) {
       classify("verification-required", "historical-manifest-without-import-proof");
     } else if (

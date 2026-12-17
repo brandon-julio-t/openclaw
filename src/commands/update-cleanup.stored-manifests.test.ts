@@ -91,7 +91,10 @@ function storedManifest(
   return { manifestPath, manifest };
 }
 
-async function storedInstall(record: (destinations: string[], completedAt: string) => void) {
+async function storedInstall(
+  record: (destinations: string[], completedAt: string) => void,
+  onPreview?: (preview: Awaited<ReturnType<typeof inspectSessionSqliteRecovery>>) => void,
+) {
   const now = Date.now();
   let later: string;
   {
@@ -116,9 +119,11 @@ async function storedInstall(record: (destinations: string[], completedAt: strin
   }
   finishUpdateRun(later, { status: "succeeded" }, { env });
   await closeOpenClawStateDatabaseAsync();
+  const preview = await inspectSessionSqliteRecovery({ cfg: {}, env });
+  onPreview?.(preview);
   return await retireSessionSqliteRecovery({
     env,
-    preview: await inspectSessionSqliteRecovery({ cfg: {}, env }),
+    preview,
     readConfig: async () => ({}),
     confirm: async () => true,
   });
@@ -162,6 +167,36 @@ it("retires originals from stored pre-reboot manifests after later destination w
   );
   expect(archives.filter((file) => fs.existsSync(file))).toEqual([]);
   expectOnlyReceiptsChanged(stored, true);
+});
+
+it("keeps originals whose destination was replaced without offering them for cleanup", async () => {
+  let stored!: ReturnType<typeof storedManifest>;
+  let preview!: Awaited<ReturnType<typeof inspectSessionSqliteRecovery>>;
+  const report = await storedInstall(
+    (destinations, completedAt) => {
+      stored = storedManifest(destinations, completedAt);
+      const replaced = destinations[0]!;
+      fs.copyFileSync(replaced, `${replaced}.next`);
+      fs.renameSync(`${replaced}.next`, replaced);
+    },
+    (inspected) => {
+      preview = inspected;
+    },
+  );
+  const archives = stored.manifest.targets.map((target) => target.completedMoves[0]!.archivePath);
+  const expected = [
+    ["protected", "destination-replaced"],
+    ["protected", "retained-recovery-dependency"],
+    ["protected", "retained-recovery-dependency"],
+  ];
+  const reasons = (artifacts: typeof preview.artifacts) =>
+    archives.map((file) => {
+      const item = artifacts.find((artifact) => artifact.path === file);
+      return [item?.outcome, item?.reason];
+    });
+  expect(reasons(preview.artifacts)).toEqual(expected);
+  expect(reasons(report.artifacts)).toEqual(expected);
+  expect(archives.filter((file) => fs.existsSync(file))).toEqual(archives);
 });
 
 it("settles stored disposal receipts whose original is already gone", async () => {
