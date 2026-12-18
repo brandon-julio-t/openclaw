@@ -663,13 +663,16 @@ it("edits the requester’s personal automations from any conversation without b
 });
 
 it.each([
-  { scope: "operator.cron", ocid: false, target: "current" },
-  { scope: "operator.write", ocid: false, target: "current" },
-  { scope: "operator.write", ocid: true, target: "isolated" },
-  { scope: "operator.write", ocid: true, target: "main" },
-])(
-  "admits $scope automation creation without owner authority (OCID=$ocid target=$target)",
-  async ({ scope, ocid, target }) => {
+  { scope: "operator.cron", ocid: false, target: "current", transport: "embedded" },
+  { scope: "operator.write", ocid: false, target: "current", transport: "embedded" },
+  { scope: "operator.write", ocid: true, target: "isolated", transport: "embedded" },
+  { scope: "operator.write", ocid: true, target: "main", transport: "embedded" },
+  // A Claude CLI turn reaches the same tool through the MCP loopback.
+  { scope: "operator.cron", ocid: false, target: "current", transport: "cli" },
+  { scope: "operator.write", ocid: false, target: "current", transport: "cli" },
+] as const)(
+  "admits $scope automation creation without owner authority (OCID=$ocid target=$target, $transport)",
+  async ({ scope, ocid, target, transport }) => {
     const profile = ensureProfileForEmail("scoped-cron@example.test");
     const client = createOperatorClient({ profileId: profile.id, scopes: [scope] });
     const principal: OpenClawIdTunnelPrincipal = {
@@ -722,6 +725,9 @@ it.each([
     );
     expect(creatorAdmission.managementEntitlement).toBeUndefined();
     expect(creatorAdmission.callerOrigin).toEqual({ kind: "unknown" });
+    if (transport === "cli") {
+      await ensureMcpLoopbackServer();
+    }
     try {
       await withPluginRuntimeGatewayRequestScope(
         { client, context: fixture.context, isWebchatConnect: () => false },
@@ -731,7 +737,7 @@ it.each([
             creatorAdmission,
             boundTo(fixture, async (_identity, admitted, creator) => {
               const tools = await createCreatorTransportTools({
-                transport: "embedded",
+                transport,
                 config,
                 admitted,
                 creator,
@@ -743,7 +749,13 @@ it.each([
                   ? { kind: "script", script: "return {}", timeoutSeconds: 30 }
                   : { ...timedPayload },
               });
-              expect(result).toHaveProperty("details.id");
+              const details =
+                transport === "cli"
+                  ? JSON.parse(
+                      String((result as { content?: [{ text?: string }] }).content?.[0]?.text),
+                    )
+                  : (result as { details?: unknown }).details;
+              expect(details).toHaveProperty("id");
               const jobs = await fixture.read();
               expect(jobs).toMatchObject([
                 {
@@ -795,9 +807,33 @@ it.each([
       if (ocid) {
         setOpenClawIdTunnelPrincipalLookup(undefined);
       }
+      if (transport === "cli") {
+        await closeMcpLoopbackServer();
+      }
     }
   },
 );
+// The loopback lifts the owner-only denial only for a turn that holds a creator grant.
+it("still refuses automations on a CLI turn that holds no creator grant", async () => {
+  await ensureMcpLoopbackServer();
+  try {
+    await inRun("cli-without-creator", undefined, async (_identity, admitted) => {
+      const tools = await createCreatorTransportTools({
+        transport: "cli",
+        config,
+        admitted,
+        senderIsOwner: false,
+      });
+      await expect(addJob(tools, "Ungranted caller job", {})).rejects.toThrow(
+        "needs the Gateway owner's authority",
+      );
+    });
+  } finally {
+    await closeMcpLoopbackServer();
+  }
+  expect(await fixture.read()).toEqual([]);
+});
+
 it.each(["operator.cron", "operator.write"])(
   "persists only owned jobs through signed %s requester grants, also after device revocation",
   async (scope) => {
