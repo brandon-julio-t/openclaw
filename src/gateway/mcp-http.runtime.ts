@@ -94,6 +94,7 @@ type McpLoopbackScopeParams = {
   memoryAudience?: MemoryAudience;
   observeMemoryImport?: MemoryScribeWork["observe"];
   getCurrentUserMessages?: OpenClawSharedToolsOptions["getCurrentUserMessages"];
+  cronRequesterGrant?: boolean;
   isGrantCurrent?: () => boolean;
   onYield?: (message: string, acknowledgment?: string) => Promise<void> | void;
   nodeExecAvailability?: Awaited<ReturnType<typeof loadNodeExecAvailability>>;
@@ -363,6 +364,7 @@ async function constructMcpLoopbackTools(
     messageActionTurnCapability: params.messageActionTurnCapability,
     memoryAudience: params.memoryAudience,
     getCurrentUserMessages: params.getCurrentUserMessages,
+    cronRequesterGrant: params.cronRequesterGrant,
     ...(params.observeMemoryImport
       ? {
           toolBindings: {

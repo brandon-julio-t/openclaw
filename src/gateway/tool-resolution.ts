@@ -105,6 +105,7 @@ export async function resolveGatewayScopedTools(
     messageActionTurnCapability?: string;
     memoryAudience?: MemoryAudience;
     getCurrentUserMessages?: OpenClawSharedToolsOptions["getCurrentUserMessages"];
+    cronRequesterGrant?: boolean;
     authProfileStore?: AuthProfileStore;
     agentDir?: string;
     onYield?: (message: string, acknowledgment?: string) => Promise<void> | void;

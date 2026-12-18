@@ -371,6 +371,8 @@ async function startMcpLoopbackServer(work: GatewayConnectionWork): Promise<() =
                   preparedSandbox: boundClientGrant?.preparedSandbox,
                   messageActionTurnCapability: boundClientGrant?.messageActionTurnCapability,
                   memoryAudience: boundClientGrant?.memoryAudience,
+                  // The twin of the embedded run's requester grant; the tool mints it per call.
+                  cronRequesterGrant: Boolean(boundClientGrant?.mintCronRequesterGrant),
                   skillsSnapshot: boundClientGrant?.skillsSnapshot,
                   observeMemoryImport: boundClientGrant?.observeMemoryImport,
                   getCurrentUserMessages: boundClientGrant?.getCurrentUserMessages,
