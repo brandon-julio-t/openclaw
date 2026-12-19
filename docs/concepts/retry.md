@@ -184,6 +184,10 @@ delivery uses a producer claim, reservation checks the exact owner and its lease
 before charging an attempt. An expired or replaced claim does not spend the
 remaining budget; recovery can acquire a fresh claim before retrying.
 
+Deliveries stop after five attempts. If the latest failure proves nothing was sent, recovery
+retries every 10 minutes until the delivery is 3 hours old, so messages can arrive late after an
+outage. The Gateway logs `expired unsent` when it gives up.
+
 Producer leases last 60 seconds and renew every 20 seconds while the owner is
 active. This tolerates brief Gateway stalls; recovery of a vanished producer
 waits until its last lease expires.

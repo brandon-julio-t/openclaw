@@ -164,6 +164,7 @@ function mutateOutbound(database: OpenClawStateDatabase, input: OutboundDelivery
           retryCount: entry.retryCount + 1,
           lastAttemptAt: now,
           lastError: input.error,
+          lastFailureProvenUnsent: input.kind === "fail-before-send" ? true : undefined,
           ambiguousTransportError: input.ambiguousTransportError,
           maxRetries:
             entry.retryAmbiguousFinalText === true && input.ambiguousTransportError === true
