@@ -1,8 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
+import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
+import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { executeSqliteQuerySync, getNodeSqliteKysely } from "../infra/kysely-sync.js";
+import type { HistoryMatch, HistoryRow } from "./cli-session-history-index-policy.js";
 import {
   droppedCoveredAggregateIds,
   uncoveredStoppedText,
+  type createCliAssistantCoverage,
   type LocalCoverageUser,
 } from "./cli-session-history.merge-aggregates.js";
 
@@ -74,19 +78,37 @@ function readIndexedTexts(
   return texts;
 }
 
-export function readCliHistoryCoverageUsers(database: DatabaseSync): LocalCoverageUser[] {
-  const db = getNodeSqliteKysely<CoverageDatabase>(database);
-  const rows = executeSqliteQuerySync(
-    database,
-    db
-      .selectFrom("messages")
-      .select(["id", "text", "timestamp", "external_key"])
-      .where("local_seq", "is not", null)
-      .where("role", "=", "user")
-      .where("consumed", "=", 0)
-      .where("text", "is not", null)
-      .orderBy("id"),
-  ).rows;
+function isClaudeCliAssistantImport(role: string | null, metadata: string | null): boolean {
+  if (role !== "assistant" || !metadata) {
+    return false;
+  }
+  const meta = asOptionalRecord(JSON.parse(metadata));
+  return normalizeOptionalString(meta?.importedFrom) === "claude-cli";
+}
+
+export function noteImportedCliCoverage(
+  coverage: ReturnType<typeof createCliAssistantCoverage>,
+  imported: Pick<HistoryRow, "role" | "text" | "timestamp" | "metadata" | "external_key">,
+  options: { match?: HistoryMatch; byIdentity: boolean; toolResult: boolean },
+): number | undefined {
+  const matchedUser = options.match?.role === "user" ? options.match : undefined;
+  return coverage.noteImported({
+    role: imported.role,
+    timestamp: imported.timestamp,
+    duplicate: Boolean(options.match),
+    claudeAssistant: isClaudeCliAssistantImport(imported.role, imported.metadata),
+    matchedLocalTurn: matchedUser?.id,
+    matchedLocalText: matchedUser ? decodeIndexedHistoryText(matchedUser.text) : undefined,
+    matchedByIdentity: options.byIdentity && matchedUser !== undefined,
+    excludeExternalIdentity: imported.external_key !== null,
+    toolResult: options.toolResult,
+    hasText: imported.text !== null,
+  }).segmentTurn;
+}
+
+export function toLocalCoverageUsers(
+  rows: ReadonlyArray<Pick<HistoryRow, "id" | "text" | "timestamp" | "external_key">>,
+): LocalCoverageUser[] {
   const users: LocalCoverageUser[] = [];
   for (const row of rows) {
     const text = decodeIndexedHistoryText(row.text);
@@ -103,12 +125,28 @@ export function readCliHistoryCoverageUsers(database: DatabaseSync): LocalCovera
   return users;
 }
 
+export function readCliHistoryCoverageUsers(database: DatabaseSync): LocalCoverageUser[] {
+  const db = getNodeSqliteKysely<CoverageDatabase>(database);
+  const rows = executeSqliteQuerySync(
+    database,
+    db
+      .selectFrom("messages")
+      .select(["id", "text", "timestamp", "external_key"])
+      .where("local_seq", "is not", null)
+      .where("role", "=", "user")
+      .where("consumed", "=", 0)
+      .where("text", "is not", null)
+      .orderBy("id"),
+  ).rows;
+  return toLocalCoverageUsers(rows);
+}
+
+type CliAggregateCoverage = { dropped: Set<number>; uncovered: Map<number, string> };
+
 export function readCliAggregateCoverage(
   database: DatabaseSync,
   stoppedTexts: ReadonlyMap<number, string>,
-): { dropped: Set<number>; uncovered: Map<number, string> } {
-  const dropped = new Set<number>();
-  const uncovered = new Map<number, string>();
+): CliAggregateCoverage {
   const db = getNodeSqliteKysely<CoverageDatabase>(database);
   const userIds = executeSqliteQuerySync(
     database,
@@ -123,10 +161,31 @@ export function readCliAggregateCoverage(
     database,
     db.selectFrom("coverage_aggregates").select("message_id").orderBy("message_id"),
   ).rows.map((row) => row.message_id);
-  const segmentRows = executeSqliteQuerySync(
+  const segments = executeSqliteQuerySync(
     database,
     db.selectFrom("coverage_segments").select(["import_id", "turn"]).orderBy("import_id"),
   ).rows;
+  return selectCliAggregateCoverage({
+    userIds,
+    aggregateIds,
+    segments,
+    stoppedTexts,
+    readAggregateTexts: (ids) => readIndexedTexts(database, "messages", ids),
+    readSegmentTexts: (ids) => readIndexedTexts(database, "imports", ids),
+  });
+}
+
+export function selectCliAggregateCoverage(params: {
+  userIds: readonly number[];
+  aggregateIds: readonly number[];
+  segments: ReadonlyArray<{ import_id: number; turn: number }>;
+  stoppedTexts: ReadonlyMap<number, string>;
+  readAggregateTexts: (ids: readonly number[]) => ReadonlyMap<number, string>;
+  readSegmentTexts: (ids: readonly number[]) => ReadonlyMap<number, string>;
+}): CliAggregateCoverage {
+  const { userIds, aggregateIds, segments: segmentRows, stoppedTexts } = params;
+  const dropped = new Set<number>();
+  const uncovered = new Map<number, string>();
   if (aggregateIds.length === 0 || segmentRows.length === 0) {
     return { dropped, uncovered };
   }
@@ -157,8 +216,8 @@ export function readCliAggregateCoverage(
     const batch = turns.slice(offset, offset + COVERAGE_TURN_BATCH);
     const aggregateSlice = batch.flatMap((turn) => aggregatesByTurn.get(turn) ?? []);
     const segmentSlice = batch.flatMap((turn) => segmentsByTurn.get(turn) ?? []);
-    const aggregateTexts = readIndexedTexts(database, "messages", aggregateSlice);
-    const segmentTexts = readIndexedTexts(database, "imports", segmentSlice);
+    const aggregateTexts = params.readAggregateTexts(aggregateSlice);
+    const segmentTexts = params.readSegmentTexts(segmentSlice);
     for (const turn of batch) {
       const segments = (segmentsByTurn.get(turn) ?? []).flatMap((id) => {
         const text = segmentTexts.get(id);

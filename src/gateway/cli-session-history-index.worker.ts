@@ -1,5 +1,3 @@
-import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
-import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import {
   enableNodeSqliteKyselyStatementCache,
   executeSqliteQuerySync,
@@ -10,8 +8,6 @@ import {
 } from "../infra/kysely-sync.js";
 import { openNodeSqliteDatabase } from "../infra/node-sqlite.js";
 import { runSqliteImmediateTransactionSync } from "../infra/sqlite-transaction.js";
-import { extractAssistantTranscriptSourceText } from "../shared/chat-message-content.js";
-import { isStoppedPartialMessage } from "../shared/transcript-only-openclaw-assistant.js";
 import { ChatTurnVisibility } from "./chat-turn-visibility.js";
 import {
   orderCliHistoryRows,
@@ -25,7 +21,7 @@ import {
   type HistoryTextMatch,
 } from "./cli-session-history-index-policy.js";
 import {
-  decodeIndexedHistoryText,
+  noteImportedCliCoverage,
   readCliHistoryCoverageUsers,
   readCliAggregateCoverage,
 } from "./cli-session-history-index.coverage.js";
@@ -34,19 +30,13 @@ import {
   createCliAssistantCoverage,
   isCliAssistantAggregateMessage,
   isNativeToolResultMessage,
+  readStoppedPartialText,
 } from "./cli-session-history.merge-aggregates.js";
 
 const INDEX_INSERT_BATCH_ROWS = 65;
 const INDEX_ORDINAL_BATCH_ROWS = 256;
 const INDEX_INSERT_BATCH_BYTES = 1024 * 1024;
 
-function isClaudeCliAssistantImport(role: string | null, metadata: string | null): boolean {
-  if (role !== "assistant" || !metadata) {
-    return false;
-  }
-  const meta = asOptionalRecord(JSON.parse(metadata));
-  return normalizeOptionalString(meta?.importedFrom) === "claude-cli";
-}
 type HistoryDatabase = {
   messages: HistoryRow;
   imports: HistoryRow;
@@ -220,13 +210,14 @@ export class CliSessionHistoryIndex {
           const id = seq - 1;
           this.nextLocal = Math.max(this.nextLocal, id + 1);
           const row = createCliHistoryRow(message, id, seq);
-          const stopped = isStoppedPartialMessage(message);
+          const stoppedText = readStoppedPartialText(message);
           if (
-            (stopped || isCliAssistantAggregateMessage(message, row.role ?? undefined)) &&
+            (stoppedText !== undefined ||
+              isCliAssistantAggregateMessage(message, row.role ?? undefined)) &&
             !cliAssistantAggregateOwnsCanonicalAttachments(message)
           ) {
-            if (stopped) {
-              this.stoppedTexts.set(id, extractAssistantTranscriptSourceText(message) ?? "");
+            if (stoppedText !== undefined) {
+              this.stoppedTexts.set(id, stoppedText);
             }
             (aggregateIds ??= []).push(id);
           }
@@ -265,21 +256,13 @@ export class CliSessionHistoryIndex {
     match?: HistoryMatch,
     byIdentity = false,
   ): void {
-    const matchedUser = match?.role === "user" ? match : undefined;
-    const noted = this.coverage.noteImported({
-      role: imported.role,
-      timestamp: imported.timestamp,
-      duplicate: Boolean(match),
-      claudeAssistant: isClaudeCliAssistantImport(imported.role, imported.metadata),
-      matchedLocalTurn: matchedUser?.id,
-      matchedLocalText: matchedUser ? decodeIndexedHistoryText(matchedUser.text) : undefined,
-      matchedByIdentity: byIdentity && matchedUser !== undefined,
-      excludeExternalIdentity: imported.external_key !== null,
+    const turn = noteImportedCliCoverage(this.coverage, imported, {
+      match,
+      byIdentity,
       toolResult: this.nativeToolResultImports[imported.id] === true,
-      hasText: imported.text !== null,
     });
-    if (noted.segmentTurn !== undefined) {
-      this.insertCoverageSegment({ importId: imported.id, turn: noted.segmentTurn });
+    if (turn !== undefined) {
+      this.insertCoverageSegment({ importId: imported.id, turn });
     }
   }
 

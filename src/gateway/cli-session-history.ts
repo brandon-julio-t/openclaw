@@ -322,7 +322,7 @@ export async function prepareCliSessionHistoryReader(
       if (!record) {
         throw new SessionTranscriptProjectionUnavailableError(params.sessionId!, "window-changed");
       }
-      const uncovered = index.uncoveredText?.(row.id);
+      const uncovered = index.uncoveredText(row.id);
       messages.push({
         ...record,
         ...(uncovered === undefined

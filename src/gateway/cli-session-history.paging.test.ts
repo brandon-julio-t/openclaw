@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { expectDefined } from "@openclaw/normalization-core";
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   formatCliImageTurnContext,
   hashCliImageTurnEntryId,
@@ -535,73 +535,81 @@ it("pages merged incognito CLI history without allocating SQLite", async () => {
   });
 });
 
-it.each([
-  [
-    "every message",
-    "Checking orders.\n\nChecking status.",
-    ["Checking orders.", "Checking status."],
-    [],
-  ],
-  [
-    "all but the unfinished message",
-    "Checking orders.\n\nChecking status.\n\nExample Noo",
-    ["Checking orders.", "Checking status."],
-    ["Example Noo"],
-  ],
-  [
-    "only a partly matching word",
-    "Checking orders now",
-    ["Checking orders."],
-    ["Checking orders now"],
-  ],
-  ["no message", "Checking orders.", [], ["Checking orders."]],
-] as const)(
-  "shows a stopped reply once when the Claude session file has %s",
-  async (_name, partial, nativeTexts, stoppedTexts) => {
-    await withPagingHistory("cli-stopped", async (fixture) => {
-      const { scope, entry, readers, filePath, homeDir } = fixture;
-      const stopped = local("stopped", "question", partial, 5_000);
-      await fixture.setEvents([
-        local("question", null, "Which customer ordered most?", 1_000, "user"),
-        {
-          ...stopped,
-          message: {
-            ...stopped.message,
-            content: [
-              { type: "text", text: partial },
-              { type: "text", text: "[Response interrupted]" },
-            ],
-            openclawDisplayContent: [{ type: "text", text: partial }],
-            openclawAbort: { aborted: true, origin: "rpc", runId: "run-1" },
-            provider: "openclaw",
-            model: "gateway-injected",
+describe.each([
+  ["saved", {}],
+  ["incognito", { incognito: true }],
+] as const)("stopped Claude CLI replies in a %s chat", (_kind, incognito) => {
+  it.each([
+    [
+      "every message",
+      "Checking orders.\n\nChecking status.",
+      ["Checking orders.", "Checking status."],
+      [],
+    ],
+    [
+      "all but the unfinished message",
+      "Checking orders.\n\nChecking status.\n\nExample Noo",
+      ["Checking orders.", "Checking status."],
+      ["Example Noo"],
+    ],
+    [
+      "only a partly matching word",
+      "Checking orders now",
+      ["Checking orders."],
+      ["Checking orders now"],
+    ],
+    ["no message", "Checking orders.", [], ["Checking orders."]],
+  ] as const)(
+    "shows each message once when the Claude session file has %s",
+    async (_name, partial, nativeTexts, stoppedTexts) => {
+      await withPagingHistory("cli-stopped", async (fixture) => {
+        const { scope, entry, readers, filePath, homeDir } = fixture;
+        const stopped = local("stopped", "question", partial, 5_000);
+        await fixture.setEvents([
+          local("question", null, "Which customer ordered most?", 1_000, "user"),
+          {
+            ...stopped,
+            message: {
+              ...stopped.message,
+              content: [
+                { type: "text", text: partial },
+                { type: "text", text: "[Response interrupted]" },
+              ],
+              openclawDisplayContent: [{ type: "text", text: partial }],
+              openclawAbort: { aborted: true, origin: "rpc", runId: "run-1" },
+              provider: "openclaw",
+              model: "gateway-injected",
+            },
           },
-        },
-      ]);
-      await fs.writeFile(
-        filePath,
-        [
-          native("native-question", "Which customer ordered most?", 1_001, "user"),
-          ...nativeTexts.map((text, index) => native(`native-${index}`, text, 2_000 + index)),
-        ].join("\n"),
-      );
-      await fixture.owner.run(fixture.target.database, async () => {
-        const page = await readNativePage(historyParams({ scope, entry }, homeDir), readers);
-        const replies = page.messages
-          .map((message) => asOptionalRecord(message))
-          .filter((message) => message?.role === "assistant");
-        const texts = (aborted: boolean) =>
-          replies
-            .filter((message) => Boolean(message?.openclawAbort) === aborted)
-            .flatMap((message) =>
-              typeof message?.content === "string"
-                ? [message.content]
-                : readAssistantDisplayContent(message).map((block) => block.text),
-            );
-        expect(texts(false)).toEqual(nativeTexts);
-        expect(texts(true)).toEqual(stoppedTexts);
-        expect(replies.filter((message) => message?.openclawAbort)).toHaveLength(1);
+        ]);
+        await fs.writeFile(
+          filePath,
+          [
+            native("native-question", "Which customer ordered most?", 1_001, "user"),
+            ...nativeTexts.map((text, index) => native(`native-${index}`, text, 2_000 + index)),
+          ].join("\n"),
+        );
+        await fixture.owner.run(fixture.target.database, async () => {
+          const page = await readNativePage(
+            { ...historyParams({ scope, entry }, homeDir), entry: { ...entry, ...incognito } },
+            readers,
+          );
+          const replies = page.messages
+            .map((message) => asOptionalRecord(message))
+            .filter((message) => message?.role === "assistant");
+          const texts = (aborted: boolean) =>
+            replies
+              .filter((message) => Boolean(message?.openclawAbort) === aborted)
+              .flatMap((message) =>
+                typeof message?.content === "string"
+                  ? [message.content]
+                  : readAssistantDisplayContent(message).map((block) => block.text),
+              );
+          expect(texts(false)).toEqual(nativeTexts);
+          expect(texts(true)).toEqual(stoppedTexts);
+          expect(replies.filter((message) => message?.openclawAbort)).toHaveLength(1);
+        });
       });
-    });
-  },
-);
+    },
+  );
+});
