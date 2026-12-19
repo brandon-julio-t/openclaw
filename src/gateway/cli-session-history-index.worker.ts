@@ -10,6 +10,8 @@ import {
 } from "../infra/kysely-sync.js";
 import { openNodeSqliteDatabase } from "../infra/node-sqlite.js";
 import { runSqliteImmediateTransactionSync } from "../infra/sqlite-transaction.js";
+import { extractAssistantTranscriptSourceText } from "../shared/chat-message-content.js";
+import { isStoppedPartialMessage } from "../shared/transcript-only-openclaw-assistant.js";
 import { ChatTurnVisibility } from "./chat-turn-visibility.js";
 import {
   orderCliHistoryRows,
@@ -25,7 +27,7 @@ import {
 import {
   decodeIndexedHistoryText,
   readCliHistoryCoverageUsers,
-  readCoveredCliAggregateIds,
+  readCliAggregateCoverage,
 } from "./cli-session-history-index.coverage.js";
 import {
   cliAssistantAggregateOwnsCanonicalAttachments,
@@ -73,6 +75,8 @@ export class CliSessionHistoryIndex {
   private hasAggregates = false;
   private readonly coverage = createCliAssistantCoverage();
   private readonly nativeToolResultImports: boolean[] = [];
+  private readonly stoppedTexts = new Map<number, string>();
+  private uncoveredTexts: ReadonlyMap<number, string> = new Map();
   count = 0;
 
   constructor() {
@@ -216,10 +220,14 @@ export class CliSessionHistoryIndex {
           const id = seq - 1;
           this.nextLocal = Math.max(this.nextLocal, id + 1);
           const row = createCliHistoryRow(message, id, seq);
+          const stopped = isStoppedPartialMessage(message);
           if (
-            isCliAssistantAggregateMessage(message, row.role ?? undefined) &&
+            (stopped || isCliAssistantAggregateMessage(message, row.role ?? undefined)) &&
             !cliAssistantAggregateOwnsCanonicalAttachments(message)
           ) {
+            if (stopped) {
+              this.stoppedTexts.set(id, extractAssistantTranscriptSourceText(message) ?? "");
+            }
             (aggregateIds ??= []).push(id);
           }
           return row;
@@ -486,9 +494,10 @@ export class CliSessionHistoryIndex {
       this.db.selectFrom("messages").select(["id", "local_seq", "timestamp"]).orderBy("id"),
     ).rows;
     if (this.hasAggregates) {
-      const droppedAggregates = readCoveredCliAggregateIds(this.database);
-      if (droppedAggregates.size > 0) {
-        selected = selected.filter((row) => !droppedAggregates.has(row.id));
+      const { dropped, uncovered } = readCliAggregateCoverage(this.database, this.stoppedTexts);
+      this.uncoveredTexts = uncovered;
+      if (dropped.size > 0) {
+        selected = selected.filter((row) => !dropped.has(row.id));
       }
     }
     const order = this.expanded ? orderCliHistoryRows(selected) : selected;
@@ -529,6 +538,10 @@ export class CliSessionHistoryIndex {
         .where("messages.id", "=", id),
     );
     return row?.payload ? JSON.parse(row.payload) : undefined;
+  }
+
+  uncoveredText(id: number): string | undefined {
+    return this.uncoveredTexts.get(id);
   }
 
   localOrdinal(seq: number): number | undefined {

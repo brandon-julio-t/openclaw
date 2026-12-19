@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { executeSqliteQuerySync, getNodeSqliteKysely } from "../infra/kysely-sync.js";
 import {
   droppedCoveredAggregateIds,
+  uncoveredStoppedText,
   type LocalCoverageUser,
 } from "./cli-session-history.merge-aggregates.js";
 
@@ -102,7 +103,12 @@ export function readCliHistoryCoverageUsers(database: DatabaseSync): LocalCovera
   return users;
 }
 
-export function readCoveredCliAggregateIds(database: DatabaseSync): Set<number> {
+export function readCliAggregateCoverage(
+  database: DatabaseSync,
+  stoppedTexts: ReadonlyMap<number, string>,
+): { dropped: Set<number>; uncovered: Map<number, string> } {
+  const dropped = new Set<number>();
+  const uncovered = new Map<number, string>();
   const db = getNodeSqliteKysely<CoverageDatabase>(database);
   const userIds = executeSqliteQuerySync(
     database,
@@ -122,7 +128,7 @@ export function readCoveredCliAggregateIds(database: DatabaseSync): Set<number> 
     db.selectFrom("coverage_segments").select(["import_id", "turn"]).orderBy("import_id"),
   ).rows;
   if (aggregateIds.length === 0 || segmentRows.length === 0) {
-    return new Set();
+    return { dropped, uncovered };
   }
   const segmentsByTurn = new Map<number, number[]>();
   for (const row of segmentRows) {
@@ -146,7 +152,6 @@ export function readCoveredCliAggregateIds(database: DatabaseSync): Set<number> 
       aggregatesByTurn.set(turn, [aggregateId]);
     }
   }
-  const dropped = new Set<number>();
   const turns = [...aggregatesByTurn.keys()];
   for (let offset = 0; offset < turns.length; offset += COVERAGE_TURN_BATCH) {
     const batch = turns.slice(offset, offset + COVERAGE_TURN_BATCH);
@@ -155,18 +160,26 @@ export function readCoveredCliAggregateIds(database: DatabaseSync): Set<number> 
     const aggregateTexts = readIndexedTexts(database, "messages", aggregateSlice);
     const segmentTexts = readIndexedTexts(database, "imports", segmentSlice);
     for (const turn of batch) {
-      const aggregates = (aggregatesByTurn.get(turn) ?? []).flatMap((id) => {
-        const text = aggregateTexts.get(id);
-        return text ? [{ id, text }] : [];
-      });
       const segments = (segmentsByTurn.get(turn) ?? []).flatMap((id) => {
         const text = segmentTexts.get(id);
         return text ? [{ text }] : [];
+      });
+      const aggregates = (aggregatesByTurn.get(turn) ?? []).flatMap((id) => {
+        const stoppedText = stoppedTexts.get(id);
+        if (stoppedText !== undefined) {
+          const rest = uncoveredStoppedText(stoppedText, segments);
+          if (rest !== undefined) {
+            uncovered.set(id, rest);
+          }
+          return [];
+        }
+        const text = aggregateTexts.get(id);
+        return text ? [{ id, text }] : [];
       });
       for (const id of droppedCoveredAggregateIds({ aggregates, segments })) {
         dropped.add(id);
       }
     }
   }
-  return dropped;
+  return { dropped, uncovered };
 }

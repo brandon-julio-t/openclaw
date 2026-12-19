@@ -270,6 +270,21 @@ export function droppedCoveredAggregateIds(params: {
   return dropped;
 }
 
+export function uncoveredStoppedText(
+  text: string,
+  segments: ReadonlyArray<CliAssistantSegment>,
+): string | undefined {
+  const words = [...text.matchAll(/\S+/gu)];
+  let next = 0;
+  for (const segment of segments) {
+    const expected = segment.text.split(" ");
+    if (expected.every((word, index) => words[next + index]?.[0] === word)) {
+      next += expected.length;
+    }
+  }
+  return next > 0 ? text.slice(words[next]?.index ?? text.length).trimEnd() : undefined;
+}
+
 export function createCliAssistantCoverage(): {
   setLocalUsers(users: readonly LocalCoverageUser[]): void;
   noteImported(entry: ImportedCoverageNote): { segmentTurn?: number };
