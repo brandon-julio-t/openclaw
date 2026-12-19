@@ -40,6 +40,30 @@ describe("WhatsApp text runtime", () => {
     expect(markdownToWhatsApp(input)).toBe(expected);
   });
 
+  it.each([
+    ["請安排**下星期四（12 月 24 日）**到倉庫提貨", "請安排 *下星期四（12 月 24 日）* 到倉庫提貨"],
+    ["由倉庫送貨（**TO-01**，請備註）：**2 板**。", "由倉庫送貨（*TO-01*，請備註）：*2 板*。"],
+    ["合計 **2 板** 到倉", "合計 *2 板* 到倉"],
+    ["前~~舊~~後*斜*尾", "前 ~舊~ 後 _斜_ 尾"],
+    ["前***重點***後", "前 *_重點_* 後"],
+    ["ABC**中文**DEF", "ABC *中文* DEF"],
+    ["今日**です**。次は**（明日）**A", "今日 *です*。次は *（明日）* A"],
+    ["用`碼`再試", "用```碼```再試"],
+    ["un**believ**able", "un*believ*able"],
+    ["**標題**\n\n**內文**", "*標題*\n\n*內文*"],
+  ] as const)("keeps emphasis beside CJK text readable: %j", (input, expected) => {
+    expect(markdownToWhatsApp(input)).toBe(expected);
+  });
+
+  it("counts CJK emphasis spacing toward the chunk limit", () => {
+    const chunks = markdownToWhatsAppChunks("請安排**星期四**提貨".repeat(6), 14);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((chunk) => chunk.length <= 14)).toBe(true);
+    for (const chunk of chunks) {
+      expect(chunk).not.toMatch(/\p{Co}|\p{L}\*\p{L}+\*|\*\p{L}+\*\p{L}/u);
+    }
+  });
+
   const table = "| Name | Value |\n| --- | --- |\n| A | 1 |";
   const codeTable = "```\n| Name | Value |\n| ---- | ----- |\n| A    | 1     |\n```";
   it.each([
