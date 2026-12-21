@@ -1,0 +1,17 @@
+== 1. v2026.12.16 makes the data
+alice saves 60 shortcuts, 4032 bytes
+alice deletes 57 old chats; saved list still has 60 shortcuts
+alice pins "Launch checklist" → Your sidebar is full. Remove an existing pin or rail shortcut and try again.
+== 2. the branch opens a copy of that state
+after upgrade, before any pin: 60 shortcuts
+alice pins "Launch checklist" from its menu → ["route:usage","session-rail:Weekly plan","session:Weekly plan","session:Archived notes","session:Launch checklist"]
+a second oversized write → invalid users.prefs.set entry for ui.railShortcuts: value-too-large | list unchanged: true
+== 3. the branch restarts; one delete, two people connected
+after restart, list unchanged: true
+alice before: ["route:usage","session-rail:Weekly plan","session:Weekly plan","session:Archived notes","session:Launch checklist","session-rail:Team notes","session:Team notes"]
+bob before: ["route:usage","session-rail:Team notes","session:Team notes"]
+alice: sessions.delete "Team notes" → deleted: true
+alice receives: users.prefs.changed {"keys":["ui.railShortcuts"]}
+alice after:  ["route:usage","session-rail:Weekly plan","session:Weekly plan","session:Archived notes","session:Launch checklist"]
+bob receives: users.prefs.changed {"keys":["ui.railShortcuts"]}
+bob after:  ["route:usage"]
