@@ -1,5 +1,7 @@
 import { stripPlainTextToolCallBlocks } from "../../../packages/tool-call-repair/src/index.js";
 import type { AgentToolResult } from "../../agents/runtime/index.js";
+import { isConfiguredCommandOwner } from "../../auto-reply/command-owner-facts.js";
+import { getRuntimeConfigSnapshot } from "../../config/runtime-snapshot.js";
 import type { MessageActionAuthorization } from "../../gateway/message-action-turn-capability.js";
 import { operatorRefusalText } from "../../gateway/operator-refusal.js";
 import { assertOutboundHandoffCurrent } from "../../infra/outbound/deliver-handoff.js";
@@ -127,6 +129,8 @@ type ScheduledMessageActionAccess = {
   | {
       kind: "account";
       channelRequester?: NonNullable<MessageActionAuthorization["scheduled"]>["channelRequester"];
+      /** A read on a channel other than the creator's: delegated provider policy only. */
+      crossChannelRead?: true;
     }
 );
 
@@ -136,6 +140,8 @@ function resolveScheduledMessageActionAccess(params: {
   channel: string;
   actionParams: Record<string, unknown>;
   accountId?: string | null;
+  /** Set for reads only: the config that decides whether the creator is still an owner. */
+  readConfig?: ChannelMessageActionContext["cfg"];
 }): ScheduledMessageActionAccess | undefined {
   const authority = params.authorization?.scheduled;
   if (!authority) {
@@ -180,12 +186,30 @@ function resolveScheduledMessageActionAccess(params: {
     return { kind: "account", channelRequester: requester, assertCurrent };
   }
   const origin = policy.ownerOrigin;
+  const otherChannel =
+    origin?.kind === "external" && normalizeMessageChannel(params.channel) !== origin.channel;
+  const requester = authority.channelRequester;
+  const readConfig = params.readConfig;
   if (
-    !origin ||
-    origin.kind === "unknown" ||
-    origin.kind === "control-ui" ||
-    (origin.kind === "external" && normalizeMessageChannel(params.channel) !== origin.channel)
+    readConfig &&
+    otherChannel &&
+    requester?.channel === origin.channel &&
+    requester.accountId === policy.ownerAccountId
   ) {
+    // Only an authenticated creator who is still an owner gets another provider's delegated read:
+    // a recorded origin alone names a channel, not a person.
+    const assertCreatorCurrent = () => {
+      assertCurrent();
+      if (!isConfiguredCommandOwner(getRuntimeConfigSnapshot() ?? readConfig, requester)) {
+        throw new Error(
+          `Scheduled ${params.channel}:${params.action} requires a creator who is still an owner.`,
+        );
+      }
+    };
+    assertCreatorCurrent();
+    return { kind: "account", crossChannelRead: true, assertCurrent: assertCreatorCurrent };
+  }
+  if (!origin || origin.kind === "unknown" || origin.kind === "control-ui" || otherChannel) {
     throw new Error(
       `Scheduled ${params.channel}:${params.action} requires matching recorded creator origin.`,
     );
@@ -321,6 +345,7 @@ function prepareMessageActionReadContext(
           channel: ctx.channel,
           actionParams: ctx.params,
           accountId: ctx.accountId,
+          readConfig: ctx.cfg,
         })
       : undefined;
   const origin = (
@@ -428,7 +453,8 @@ function resolveMessageActionConversationReadGate(
     if (
       params.enforcement.fenced &&
       params.enforcement.pluginTrust === "external" &&
-      !params.scheduledAccess &&
+      (!params.scheduledAccess ||
+        (params.scheduledAccess.kind === "account" && params.scheduledAccess.crossChannelRead)) &&
       !params.assertDashboardReadCurrent &&
       (!hasMatchingCurrentProviderContext(params.ctx) ||
         !hasMatchingCurrentAccountContext(params.ctx) ||

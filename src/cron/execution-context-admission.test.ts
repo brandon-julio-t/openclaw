@@ -762,3 +762,188 @@ describe("occurrence pause", () => {
     expect(text).toContain("openclaw automations enable job-1");
   });
 });
+
+describe("a WhatsApp creator's automation reading another channel", () => {
+  // The bundled destination answers like Slack's delegated policy: only listed channels.
+  it.each([
+    ["reads a channel the destination allows", {}, undefined, 1],
+    ["stops at a channel the destination denies", { channelId: "closed" }, "destination denied", 1],
+    ["refuses an unauthenticated creator", { authenticated: false }, "recorded creator origin", 0],
+    ["refuses another account", { accountId: "beta" }, "another creator account", 0],
+    ["refuses a creator who lost ownership", { ownerLost: "before" }, "still an owner", 0],
+    ["withholds a result when ownership ends", { ownerLost: "during" }, "still an owner", 1],
+    ["refuses a write", { action: "pin" }, "recorded creator origin", 0],
+    ["refuses after the run is revoked", { revoke: "before" }, "revoked", 0],
+    ["withholds a result revoked in flight", { revoke: "during" }, "revoked", 1],
+  ] as const)("%s", async (_name, options, refusal, calls) => {
+    const scenario: {
+      channelId?: string;
+      authenticated?: boolean;
+      accountId?: string;
+      action?: "pin";
+      revoke?: "before" | "during";
+      ownerLost?: "before" | "during";
+    } = options;
+    const { createHostIngressFixture, ingressInput, ingressMessage } =
+      await import("../channels/message-access/host-ingress.test-support.js");
+    const { resolveReplyCronChannelRequester } =
+      await import("../auto-reply/reply/get-reply-run.cron-requester.js");
+    const { createCronCallerClient } =
+      await import("../gateway/server-methods/cron.validation.test-support.js");
+    const { readCronCallerScope, resolveCronRequesterProvenanceForJob } =
+      await import("../gateway/server-methods/cron-caller-scope.js");
+    const {
+      createCronCreatorAuthorityRunScope,
+      mintCronCreatorAuthorityGrant,
+      revokeCronCreatorAuthorityRunScope,
+    } = await import("../gateway/cron-creator-authority-grant.js");
+    const { resolveMessageActionTurnAuthorization } =
+      await import("../gateway/message-action-turn-capability.js");
+    const { dispatchChannelMessageAction } =
+      await import("../channels/plugins/message-action-dispatch.js");
+    const { resolveCronAuthenticatedChannelRequester } =
+      await import("./tools-allow-provenance.js");
+    const { resolveCronJobToolPolicyContext } = await import("./execution-context-admission.js");
+    const { createChannelTestPluginBase } = await import("../test-utils/channel-plugins.js");
+    const { createTestPluginRegistry } =
+      await import("../plugins/registry-runtime.test-helpers.js");
+    const { createPluginRecord } = await import("../plugins/status.test-fixtures.js");
+    const { resetPluginRuntimeStateForTest, setActivePluginRegistry } =
+      await import("../plugins/runtime.js");
+
+    const cfg: OpenClawConfig = {
+      commands: { ownerAllowFrom: ["account:whatsapp:alpha:creator"] },
+    };
+    const endOwnership = () => setRuntimeConfigSnapshot({ commands: { ownerAllowFrom: [] } });
+    const ownerSessionKey = "agent:main:whatsapp:direct:creator";
+    const stored = job({
+      owner: { agentId: "main", sessionKey: ownerSessionKey, accountId: "alpha" },
+      scheduledToolPolicy: {
+        version: 1,
+        mode: "account",
+        ownerSessionKey,
+        ownerAccountId: "alpha",
+      },
+    });
+    setRuntimeConfigSnapshot(cfg);
+    // The creator's own turn: host-verified ingress mints the grant that the saved job records.
+    const host = createHostIngressFixture("whatsapp", cfg);
+    const message = ingressMessage("whatsapp", ownerSessionKey, "creator", { accountId: "alpha" });
+    const channelIngress = await host.ingress.resolveStable(
+      ingressInput(message, { identity: { authentication: "verified" } }),
+    );
+    const requester = resolveReplyCronChannelRequester(
+      scenario.authenticated === false ? {} : host.buildContext({ ...message, channelIngress }),
+      { channel: "whatsapp", accountId: "alpha", senderId: "creator" },
+    );
+    const client = createCronCallerClient("main", "alpha", ownerSessionKey);
+    const identity = client.internal!.agentRuntimeIdentity!;
+    const scope = createCronCreatorAuthorityRunScope(
+      identity.operationalRunInstance.runId,
+      { kind: "external", channel: "whatsapp" },
+      undefined,
+      undefined,
+      requester,
+    );
+    identity.turnSourceChannel = "whatsapp";
+    identity.turnSourceAccountId = "alpha";
+    identity.cronToolsAllowCapture = "final-executable-surface";
+    identity.cronCreatorAuthorityGrant = mintCronCreatorAuthorityGrant(scope);
+    stored.toolsAllowProvenance = resolveCronRequesterProvenanceForJob(
+      stored,
+      readCronCallerScope(client),
+    );
+    revokeCronCreatorAuthorityRunScope(scope);
+    host.retire();
+    expect(stored.toolsAllowProvenance?.callerOrigin).toEqual({
+      kind: "external",
+      channel: "whatsapp",
+    });
+
+    // The scheduled run: only the stored job carries the creator over.
+    const occurrence = await admitScheduledOccurrence({
+      cfg,
+      job: stored,
+      agentId: "main",
+      trigger: "cron",
+    });
+    const source = new AbortController();
+    const admission = prepareCronRunAdmission({
+      ...RUN,
+      cfg,
+      jobId: stored.id,
+      sessionKey: RUN.runSessionKey,
+      scheduledExecution: await occurrence.mint({ ...RUN, cfg }),
+      scheduledToolPolicy: resolveCronJobToolPolicyContext(stored, RUN.toolsAllow),
+      channelRequester: resolveCronAuthenticatedChannelRequester(stored),
+      deliveryAttemptFence: {
+        beforeAttempt: async () => {},
+        assertCurrent: () => source.signal.throwIfAborted(),
+      },
+    });
+    const handleAction = vi.fn(async (ctx: { conversationReadOrigin?: string; params: object }) => {
+      if (scenario.revoke === "during") {
+        source.abort(new Error("revoked"));
+      }
+      if (scenario.ownerLost === "during") {
+        endOwnership();
+      }
+      if (ctx.conversationReadOrigin !== "delegated" || !("channelId" in ctx.params)) {
+        throw new Error("unexpected read authority");
+      }
+      if (ctx.params.channelId !== "open") {
+        throw new Error("destination denied");
+      }
+      return { content: [{ type: "text" as const, text: "history" }], details: {} };
+    });
+    try {
+      await admission.preparedRunAdmission.admit("embedded");
+      const owner = createTestPluginRegistry();
+      const record = createPluginRecord({ id: "slack", origin: "bundled" });
+      owner.registry.plugins.push(record);
+      owner.createApi(record, { config: cfg, registrationMode: "full" }).registerChannel({
+        plugin: {
+          ...createChannelTestPluginBase({ id: "slack" }),
+          actions: {
+            describeMessageTool: () => ({ actions: ["read", "pin"] }),
+            providerOwnedReadGates: true,
+            readAuthorityActions: ["read"],
+            writeAuthorityActions: ["pin"],
+            handleAction,
+          },
+        },
+      });
+      setActivePluginRegistry(owner.registry);
+      if (scenario.revoke === "before") {
+        source.abort(new Error("revoked"));
+      }
+      if (scenario.ownerLost === "before") {
+        endOwnership();
+      }
+      const request = dispatchChannelMessageAction({
+        cfg,
+        agentId: "main",
+        channel: "slack",
+        accountId: scenario.accountId ?? "alpha",
+        action: scenario.action ?? "read",
+        params: { channelId: scenario.channelId ?? "open" },
+        messageActionAuthorization: resolveMessageActionTurnAuthorization({
+          token: admission.messageActionTurnCapability,
+          agentId: RUN.agentId,
+          runId: RUN.runId,
+          sessionKey: RUN.runSessionKey,
+        }),
+      });
+      if (refusal) {
+        await expect(request).rejects.toThrow(refusal);
+      } else {
+        await expect(request).resolves.toMatchObject({ content: [{ text: "history" }] });
+      }
+      expect(handleAction).toHaveBeenCalledTimes(calls);
+    } finally {
+      admission.close();
+      occurrence.release();
+      resetPluginRuntimeStateForTest();
+    }
+  });
+});

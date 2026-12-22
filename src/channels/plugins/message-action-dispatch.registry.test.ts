@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDeferred } from "../../../test/helpers/promise.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../../config/config.js";
 import { getPluginInstance } from "../../plugins/plugin-instance-scope.js";
 import { projectPluginContributions } from "../../plugins/registry-contributions.js";
 import { markPluginRecordBorrowed, revokePluginRecord } from "../../plugins/registry-lifecycle.js";
@@ -412,6 +413,96 @@ function registerWriter(
   };
   return { ...fixture, source, context };
 }
+
+describe("scheduled read from an automation created on another channel", () => {
+  beforeEach(() => setRuntimeConfigSnapshot({ commands: { ownerAllowFrom: ["creator"] } }));
+  afterEach(clearRuntimeConfigSnapshot);
+
+  const creator = (channel: string, accountId = "default") => ({
+    version: 1 as const,
+    channel,
+    accountId,
+    senderId: "creator",
+  });
+  const scheduledFrom = (channel: string, assertCurrent = vi.fn()) => ({
+    ...noCurrentContext,
+    messageActionAuthorization: {
+      scheduled: {
+        policy: {
+          version: 1 as const,
+          mode: "account" as const,
+          ownerSessionKey: `agent:main:${channel}:direct:creator`,
+          ownerAccountId: "default",
+          ownerOrigin: { kind: "external" as const, channel },
+        },
+        assertCurrent,
+        channelRequester: creator(channel),
+      },
+    },
+  });
+
+  it("reads through a bundled provider's delegated policy under the live grant", async () => {
+    const fixture = registerOfficial({ origin: "bundled", trusted: false });
+    const assertCurrent = vi.fn();
+    expect(await fixture.dispatch(scheduledFrom("whatsapp", assertCurrent))).toBe(receipt);
+    expect(fixture.handleAction.mock.calls[0]?.[0]).toMatchObject({
+      conversationReadOrigin: "delegated",
+    });
+    expect(assertCurrent).toHaveBeenCalled();
+  });
+
+  it("refuses once the automation's grant is revoked", async () => {
+    const fixture = registerOfficial({ origin: "bundled", trusted: false });
+    const revoked = vi.fn(() => {
+      throw new Error("automation authority ended");
+    });
+    await fixture.deny(scheduledFrom("whatsapp", revoked), "automation authority ended");
+  });
+
+  it.each([
+    ["no authenticated creator", undefined],
+    ["a creator from another channel", creator("telegram")],
+    ["a creator from another account", creator("whatsapp", "other")],
+  ])("refuses a recorded origin with %s", async (_name, channelRequester) => {
+    const fixture = registerOfficial({ origin: "bundled", trusted: false });
+    const context = scheduledFrom("whatsapp");
+    Object.assign(context.messageActionAuthorization.scheduled, { channelRequester });
+    await fixture.deny(context, "requires matching recorded creator origin");
+  });
+
+  it("keeps the creator account", async () => {
+    const fixture = registerOfficial({ origin: "bundled", trusted: false });
+    await fixture.deny(
+      { ...scheduledFrom("whatsapp"), accountId: "other" },
+      "cannot use another creator account",
+    );
+  });
+
+  it("keeps an installed provider's current-context rule", async () => {
+    const fixture = registerOfficial();
+    await fixture.deny(scheduledFrom("whatsapp"), "current provider and account context");
+    expect(await fixture.dispatch(scheduledFrom(fixture.plugin.id))).toBe(receipt);
+  });
+
+  it("still refuses an automation with no recorded creator origin", async () => {
+    const fixture = registerOfficial({ origin: "bundled", trusted: false });
+    const context = scheduledFrom("whatsapp");
+    Object.assign(context.messageActionAuthorization.scheduled.policy, {
+      ownerOrigin: { kind: "unknown" },
+    });
+    await fixture.deny(context, "requires matching recorded creator origin");
+  });
+
+  it("still refuses a write on another channel", async () => {
+    const fixture = registerWriter();
+    fixture.context.messageActionAuthorization =
+      scheduledFrom("whatsapp").messageActionAuthorization;
+    await expect(dispatchChannelMessageAction(fixture.context)).rejects.toThrow(
+      "requires matching recorded creator origin",
+    );
+    expect(fixture.handleAction).not.toHaveBeenCalled();
+  });
+});
 
 describe("scheduled message write declaration", () => {
   it.each([
