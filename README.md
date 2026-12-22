@@ -31,3 +31,5 @@ The queue behavior is also covered by a test on that branch:
 ```bash
 pnpm test src/infra/outbound/delivery-queue.recovery-backoff.test.ts --maxWorkers=1
 ```
+
+A rerun on main `f7062e4c9eb` and the rebased branch `5a640e33ee2` gave the same result: [traces-f7062e4c9eb.md](traces-f7062e4c9eb.md).
