@@ -58,6 +58,7 @@ export function createToolTerminalObserver(
 ): NonNullable<EmbeddedRunAttemptParams["observeToolTerminal"]> {
   let lastToolError: ToolErrorSummary | undefined;
   let failedDispatchTarget: string | undefined;
+  let failedReplaySafe = false;
   let pendingCatalogMiss: ToolErrorSummary | undefined;
   const unresolvedPublications = new Map<string, ToolErrorSummary>();
 
@@ -161,6 +162,7 @@ export function createToolTerminalObserver(
       } else {
         lastToolError = failure;
         failedDispatchTarget = typeof dispatchedToolId === "string" ? dispatchedToolId : undefined;
+        failedReplaySafe = isReplaySafeToolCall(observation.toolName, executedArguments);
       }
     } else if (
       !preservesFailure &&
@@ -170,9 +172,7 @@ export function createToolTerminalObserver(
         : isToolCallDispatcherName(lastToolError.toolName)
           ? isDispatch &&
             (failedDispatchTarget === undefined || dispatchedToolId === failedDispatchTarget)
-          : lastToolError.executionStarted &&
-              !lastToolError.mutatingAction &&
-              isReplaySafeToolCall(lastToolError.toolName, {})
+          : lastToolError.executionStarted && !lastToolError.mutatingAction && failedReplaySafe
             ? executionStarted
             : normalizeLowercaseStringOrEmpty(lastToolError.toolName) ===
               normalizeLowercaseStringOrEmpty(observation.toolName))

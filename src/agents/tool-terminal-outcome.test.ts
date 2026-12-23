@@ -623,6 +623,29 @@ describe("tool terminal outcome observer", () => {
     expect(observe({ toolName: next, outcome: "success" }).lastToolError).toBeUndefined();
   });
 
+  it("clears a failed message read once later work succeeds in a quiet cron run", () => {
+    const observe = createToolTerminalObserver("run-recovered-message-read");
+    observe(
+      failed("message", "Message action read not supported for channel whatsapp.", {
+        arguments: { action: "read", channel: "whatsapp", target: "+15555550123" },
+        executionStarted: true,
+      }),
+    );
+    const { lastToolError } = observe({
+      toolName: "read",
+      arguments: { path: "notes.md" },
+      executionStarted: true,
+      outcome: "success",
+    });
+    const payloads = buildPayloads({
+      isCronTrigger: true,
+      assistantTexts: ["NO_REPLY"],
+      lastToolError,
+    });
+    expect(payloads).toEqual([]);
+    expect(resolveCronPayloadOutcome({ payloads }).hasFatalErrorPayload).toBe(false);
+  });
+
   it.each([
     ["exec", { command: "cat state.json" }, "SYSTEM_RUN_DENIED: approval required"],
     ["browser", { action: "act" }, "click target not found"],
@@ -631,6 +654,20 @@ describe("tool terminal outcome observer", () => {
     observe(failed(tool, error, { arguments: args, executionStarted: true }));
     expect(observe({ toolName: "read", outcome: "success" }).lastToolError).toMatchObject({
       error,
+    });
+  });
+
+  it("keeps a failed native MCP call after read, since its write effect is unknown", () => {
+    const observe = createToolTerminalObserver("run-kept-native-mcp");
+    observe(
+      failed("tracker.create_ticket", "Ticket was not created", {
+        arguments: { title: "Restock" },
+        executionStarted: true,
+        nativeMutation: { mutatingAction: false, replaySafe: true },
+      }),
+    );
+    expect(observe({ toolName: "read", outcome: "success" }).lastToolError).toMatchObject({
+      error: "Ticket was not created",
     });
   });
 
