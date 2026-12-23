@@ -379,6 +379,7 @@ export function createChatSendDispatchErrorLifecycle(params: {
   isQueuedFollowupEnqueued: () => boolean;
   hasObservedSideEffects?: () => boolean;
   isReplyDispatchRun?: () => boolean;
+  isFailureNoticeAmended?: () => boolean;
   injectionDisposition?: ReturnType<typeof createChatSendInjectionDisposition>;
   persistUserTurnTranscript: () => Promise<unknown>;
   pendingInput?: SessionPendingInputReceipt;
@@ -697,7 +698,7 @@ export function createChatSendDispatchErrorLifecycle(params: {
     if (suppressLifecycle) {
       return;
     }
-    if (params.isAgentRunStarted()) {
+    if (params.isAgentRunStarted() || params.isFailureNoticeAmended?.()) {
       return recordCommittedFailure();
     }
     await persistLifecycleError({

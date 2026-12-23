@@ -140,6 +140,7 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
   const titleTurn = createDeferredCore<readonly DeliveredChatSendReply[]>();
 
   let agentRunStarted = false;
+  let failureNoticeAmended = false;
   let replyDispatchRun: ReplyDispatchRun | undefined;
   const isRunCurrent = () =>
     !activeRunAbort.controller.signal.aborted && isRpcSourceRegistered(activeRunAbort.entry);
@@ -235,6 +236,7 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
     userTurnRecorder,
     pendingInput: getUserTurnTranscriptAdmissionOwner(userTurnRecorder)?.pendingInput(),
     isReplyDispatchRun: () => replyDispatchRun !== undefined,
+    isFailureNoticeAmended: () => failureNoticeAmended,
   });
   const retryDispatch = createAcceptedChatSendRetry({
     classify: dispatchErrorLifecycle.classifyFailure,
@@ -252,9 +254,24 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
     dispatchStartedAtMs,
   } = createOperatorChatSendServerTiming(params);
   emitServerTiming("dispatch-started");
+  function prepareFailurePresentation(runId: string) {
+    const { adapter } = activeRunAbort.entry;
+    if (
+      !replyDispatchRun &&
+      getRpcSourceForGateway(runId, context.resolveGatewayContext) === admission.sourceRef &&
+      adapter.controlUiVisible !== false &&
+      isInternalSourceReplyChannel(ctx) &&
+      getGlobalHookRunner()?.hasHooks("reply_payload_sending")
+    ) {
+      adapter.chatFailurePresentation ??= createDeferredCore<string | null | undefined>();
+    } else if (!adapter.chatFailurePresentation?.event) {
+      delete adapter.chatFailurePresentation;
+    }
+  }
   async function settleFailurePresentation() {
     const presentation = activeRunAbort.entry.adapter.chatFailurePresentation;
     if (!presentation?.event) {
+      delete activeRunAbort.entry.adapter.chatFailurePresentation;
       return;
     }
     let notice: string | undefined;
@@ -281,6 +298,7 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
             admission.assertWorkAdmissionCurrent,
             session.readSource,
           );
+          failureNoticeAmended = notice !== undefined;
           break;
         }
       }
@@ -466,18 +484,7 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
             }
             agentRunStarted = true;
             replyDispatch.captureAgentTranscriptStart(runId, transcriptStart);
-            if (
-              !options &&
-              getRpcSourceForGateway(runId, context.resolveGatewayContext) ===
-                admission.sourceRef &&
-              activeRunAbort.entry.adapter.controlUiVisible !== false &&
-              isInternalSourceReplyChannel(ctx) &&
-              getGlobalHookRunner()?.hasHooks("reply_payload_sending")
-            ) {
-              activeRunAbort.entry.adapter.chatFailurePresentation = createDeferredCore<
-                string | null | undefined
-              >();
-            }
+            prepareFailurePresentation(runId);
             emitServerTiming(
               "agent-run-started",
               runId !== clientRunId ? { agentRunId: runId } : undefined,
@@ -491,6 +498,7 @@ export function startChatDispatch(params: StartChatDispatchParams): Promise<void
           };
           const dispatchInbound = () => {
             assertWorkspaceRunOwnership?.();
+            prepareFailurePresentation(clientRunId);
             const input = admission.sourceRef.input;
             const orderedSend =
               !p.queueMode &&
