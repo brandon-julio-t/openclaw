@@ -5,6 +5,7 @@ import {
   recordMcpLoopbackToolCallResult,
   updateMcpLoopbackToolCallCapture,
 } from "../../gateway/mcp-http.loopback-runtime.js";
+import type { UserTurnTranscriptRecorder } from "../../sessions/user-turn-transcript.types.js";
 import { buildPreparedCliRunContext } from "../cli-runner.test-helpers.js";
 import { isProgressSend } from "../embedded-agent-helpers/messaging-dedupe.js";
 import { resolveOpenClawPluginToolInputs } from "../openclaw-tools.plugin-context.js";
@@ -12,8 +13,9 @@ import { createCliToolTracking } from "./execute-tool-tracking.js";
 
 type Tracking = ReturnType<typeof createCliToolTracking>;
 
-function createTracking() {
+function createTracking(userTurnTranscriptRecorder?: UserTurnTranscriptRecorder) {
   const context = buildPreparedCliRunContext();
+  context.params.userTurnTranscriptRecorder = userTurnTranscriptRecorder;
   context.preparedBackend.mcpClientGrantCapture = {
     transportToken: "test-token",
     adoptProcessToken: vi.fn(),
@@ -399,6 +401,79 @@ describe("CLI user message excerpt capture", () => {
     expect(quote?.("Send it from the billing account.")).toBe("Send it from the billing account.");
     expect(quote?.("Attach the signed copy.")).toBe("Attach the signed copy.");
     expect(quote?.("Words nobody sent")).toBeUndefined();
+    tracking.finalizeCapture(() => {});
+  });
+});
+
+describe("final replies to a turn with steered inputs", () => {
+  const person = {} as UserTurnTranscriptRecorder;
+  type Step = "person" | "system" | "final" | "progress" | "failed" | "repeated result";
+  it.each<[string, Step[], number | undefined]>([
+    ["ends on the reply to its only input", ["final"], 0],
+    ["stays open for the first request", ["person", "final"], undefined],
+    ["ends once each input has a reply", ["person", "final", "final"], 2],
+    ["counts three inputs", ["person", "person", "final", "final", "final"], 4],
+    ["does not count progress", ["person", "progress", "final"], undefined],
+    ["does not count a failed send", ["person", "failed", "final"], undefined],
+    ["counts one send once", ["person", "final", "repeated result"], undefined],
+    ["does not wait for an input nobody sent", ["system", "final"], 1],
+  ])("%s", async (_name, steps, endsAt) => {
+    const tracking = createTracking(person);
+    const interrupt = vi.fn(async () => {});
+    tracking.registerTurnInterrupt({ interrupt });
+    let lastResult = () => {};
+    for (const [index, step] of steps.entries()) {
+      if (step === "person" || step === "system") {
+        tracking.onInputSubmitted(step === "person" ? person : undefined);
+        continue;
+      }
+      if (step === "repeated result") {
+        lastResult();
+        continue;
+      }
+      const toolCallId = `send-${index}`;
+      const name = "mcp__openclaw__message";
+      const args = { action: "send", message: toolCallId, final: step !== "progress" };
+      tracking.handleCliToolUseStart({ toolCallId, name, kind: "mcp_tool_use", args });
+      const call = markMcpLoopbackToolCallStarted({
+        captureKey: "deadline-test",
+        toolName: "message",
+        args,
+      });
+      if (!call) {
+        throw new Error("expected captured message call");
+      }
+      const messageDelivery = {
+        status: "settled",
+        partialDelivery: false,
+        createdThreadIds: [],
+        ...(step === "final" ? { sourceReplyDelivered: true } : {}),
+      };
+      recordMcpLoopbackToolCallResult({
+        captureHandle: call,
+        toolName: "message",
+        args,
+        ...(step === "failed"
+          ? { outcome: "failed" as const }
+          : {
+              outcome: "completed" as const,
+              result: {
+                content: [],
+                details: { sourceReplyRoute: "current-source", messageDelivery },
+              },
+            }),
+      });
+      markMcpLoopbackToolCallFinished(call);
+      lastResult = () =>
+        tracking.handleCliToolResult({ toolCallId, name, isError: step === "failed" });
+      lastResult();
+      await tracking.waitForTurnInterrupt();
+      expect(interrupt).toHaveBeenCalledTimes(endsAt !== undefined && index >= endsAt ? 1 : 0);
+    }
+    expect(interrupt).toHaveBeenCalledTimes(endsAt === undefined ? 0 : 1);
+    const output = tracking.withExecutionEvidence({ text: "First answer." });
+    expect(output.text).toBe(endsAt === undefined ? "First answer." : "");
+    expect(output.terminalSourceReplyDelivered).toBe(endsAt === undefined ? undefined : true);
     tracking.finalizeCapture(() => {});
   });
 });

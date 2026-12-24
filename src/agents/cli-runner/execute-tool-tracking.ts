@@ -80,6 +80,7 @@ export function createCliToolTracking(context: PreparedCliRunContext) {
   let didDeliverSourceReplyViaMessageTool = false;
   let sourceReplyDelivered: true | undefined;
   let terminalSourceReply: CliTerminalSourceReply | undefined;
+  let finalReplies = 0;
   let latestStartedTool: CliLoopbackCall | string | undefined;
   const observeToolResult = (
     call: CliLoopbackCall | undefined,
@@ -259,9 +260,13 @@ export function createCliToolTracking(context: PreparedCliRunContext) {
     }
     const toolArgs = params.args;
     const content = isMessagingSend ? extractCliMessagingContent(toolArgs, params.result) : {};
+    const isFinalReply = deliveredCurrentSourceReply && sourceReplyFinal === true;
+    if (isFinalReply) {
+      finalReplies += 1;
+    }
     if (params.isLatestToolResult) {
       terminalSourceReply =
-        deliveredCurrentSourceReply && sourceReplyFinal === true
+        isFinalReply && finalReplies >= turnInputs.filter(Boolean).length
           ? {
               mirrorKey: sourceReplyPayload?.transcriptOwner
                 ? sourceReplyPayload.idempotencyKey
