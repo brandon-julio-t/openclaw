@@ -46,6 +46,7 @@ function prepareCliReplyToolAuthority(
         inputProvenance: params.inputProvenance,
         trustedInternalHandoff: params.trustedInternalHandoff,
         scheduledToolPolicy: params.scheduledToolPolicy,
+        runtimePluginToolGrant: params.runtimePluginToolGrant,
         execOverrides: params.execOverrides,
         bashElevated: params.bashElevated,
         approvalReviewerDeviceId: params.approvalReviewerDeviceId,

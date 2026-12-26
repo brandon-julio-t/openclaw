@@ -45,12 +45,7 @@ export async function runEmbeddedAgentViaCliBackendIfEligible(
   if (!sessionFile) {
     return undefined;
   }
-  if (
-    params.disableTools ||
-    params.modelRun ||
-    params.runtimePluginToolGrant?.toolNames.length ||
-    params.streamParams?.maxTokens !== undefined
-  ) {
+  if (params.disableTools || params.modelRun || params.streamParams?.maxTokens !== undefined) {
     return undefined;
   }
   const cap = params.toolsAllow;
@@ -296,6 +291,9 @@ export async function runEmbeddedAgentViaCliBackendIfEligible(
       onPartialReply: params.onPartialReply,
       onExecutionPhase: params.onExecutionPhase,
       onToolResultTaint: transcript?.noteToolResultTaint,
+      ...(params.runtimePluginToolGrant
+        ? { runtimePluginToolGrant: params.runtimePluginToolGrant }
+        : {}),
       ...toolSurface,
       disableCliLiveSession: true,
       cleanupCliLiveSessionOnRunEnd: true,

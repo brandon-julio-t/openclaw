@@ -158,6 +158,7 @@ describe("CLI question creator binding", () => {
       "inputProvenance",
       "trustedInternalHandoff",
       "scheduledToolPolicy",
+      "runtimePluginToolGrant",
       "execOverrides",
       "bashElevated",
       "approvalReviewerDeviceId",
@@ -202,12 +203,7 @@ describe("CLI question creator binding", () => {
     };
     const absentKeys = [
       "authProfileIdSource",
-      ...([
-        "elevatedLevel",
-        "memberRoleIds",
-        "runtimePluginToolGrant",
-        "traceAuthorized",
-      ] as const satisfies readonly Exclude<
+      ...(["elevatedLevel", "memberRoleIds", "traceAuthorized"] as const satisfies readonly Exclude<
         keyof ReplyToolAuthorityInput["run"],
         keyof RunCliAgentParams
       >[]),

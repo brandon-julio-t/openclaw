@@ -72,6 +72,7 @@ export type RunCliAgentParams = Pick<
   | "bashElevated"
   | "toolsAllow"
   | "toolExecutionAllow"
+  | "runtimePluginToolGrant"
   | "skillLibraryAuthoring"
   | "disableTrajectory"
   | "progressCardVisibleInChat"

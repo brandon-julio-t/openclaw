@@ -41,6 +41,7 @@ import type {
 import type { MemoryAudience } from "../plugins/memory-provider-types.js";
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import type { PluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.types.js";
+import type { RuntimePluginToolGrant } from "../plugins/runtime/tool-grant.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import type { ReplyTurnParticipants } from "../sessions/session-controller.contracts.js";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
@@ -106,6 +107,7 @@ export type McpLoopbackRequestContext = {
   nativeSpawnToolAllowlist?: string[];
   nativeCronCreatorToolAllowlist?: string[] | null;
   toolExecutionAllow?: string[];
+  runtimePluginToolGrant?: RuntimePluginToolGrant;
   delegationCapability?: DelegationCapability;
   scheduledToolPolicy?: ScheduledToolPolicyContext;
   cronCreatorCallerOrigin?: CronScheduledToolCallerOrigin;

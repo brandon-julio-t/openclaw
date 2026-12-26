@@ -485,7 +485,6 @@ describe("runEmbeddedAgentViaCliBackendIfEligible execution", () => {
     ["no allowlist", { toolsAllow: undefined }],
     ["disableTools", { disableTools: true }],
     ["a raw model run", { modelRun: true }],
-    ["a plugin tool grant", { runtimePluginToolGrant: { pluginId: "p", toolNames: ["p_note"] } }],
     ["a caller output cap", { streamParams: { maxTokens: 512 } }],
   ] as const)("refuses dispatch for %s", async (_label, overrides) => {
     expect(await runDispatch(overrides as Partial<CliDispatchParams>)).toBeUndefined();
@@ -509,6 +508,7 @@ describe("runEmbeddedAgentViaCliBackendIfEligible execution", () => {
       toolExecutionAllow: ["read", "ls"],
       senderIsOwner: false,
       inputProvenance: { kind: "internal_system", sourceTool: "session_fork" },
+      runtimePluginToolGrant: { pluginId: "p", toolNames: ["p_note"] },
     });
     const cliParams = runCliAgent.mock.calls[0]?.[0] as RunCliAgentParams;
     expect(cliParams.sessionFile).toBe(`in-memory:${sessionManager.getSessionId()}`);
@@ -526,6 +526,7 @@ describe("runEmbeddedAgentViaCliBackendIfEligible execution", () => {
       sessionPermissionPolicy: { mode: "read-only", root: "/tmp/recall/source-root" },
       senderIsOwner: false,
       inputProvenance: { kind: "internal_system", sourceTool: "session_fork" },
+      runtimePluginToolGrant: { pluginId: "p", toolNames: ["p_note"] },
     });
   });
 

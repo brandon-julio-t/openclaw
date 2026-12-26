@@ -120,6 +120,21 @@ describe("resolveGatewayScopedTools excludeToolNames", () => {
     expect(readCreateToolsArgs().sourceReplyOnly).toBe(true);
   });
 
+  it("offers a plugin's granted tool and names its owner", async () => {
+    const cfg: OpenClawConfig = { tools: { profile: "minimal" } };
+    mockTools("p_note", "p_other");
+    const granted = await resolveTools({
+      cfg,
+      runtimePluginToolGrant: { pluginId: "p", toolNames: ["p_note"] },
+    });
+    expect(toolNames(granted)).toEqual(["p_note"]);
+    expect(readCreateToolsArgs()).toHaveProperty("runtimePluginToolOwnerId", "p");
+
+    mockTools("p_note");
+    expect(toolNames(await resolveTools({ cfg }))).toEqual([]);
+    expect(readCreateToolsArgs(1)).not.toHaveProperty("runtimePluginToolOwnerId");
+  });
+
   it("rejects loopback tool construction after the scheduled owner account is removed", async () => {
     const resolveToolPolicy = vi.fn(() => ({ allow: ["read"] }));
     getChannelPlugin.mockReturnValue({

@@ -82,6 +82,7 @@ import { resolveExactExecModeFromPolicy } from "../infra/exec-approvals.js";
 import { logWarn } from "../logger.js";
 import { loadManifestContractSnapshot } from "../plugins/manifest-contract-eligibility.js";
 import type { MemoryAudience } from "../plugins/memory-provider-types.js";
+import { appendRuntimePluginToolGrant } from "../plugins/tool-grant-allowlist.js";
 import { getPluginToolMeta } from "../plugins/tool-metadata.js";
 import { resolveOperatorScopedToolDenylist } from "../security/dangerous-tools.js";
 import type { SkillLibraryAuthoringCapability } from "../skills/library/authoring.js";
@@ -182,7 +183,11 @@ export async function resolveGatewayScopedTools(
     (params.inboundEventKind === "room_event" && messageProvider !== "webchat"
       ? "message_tool_only"
       : undefined);
-  const runtimeAlsoAllow = sourceReplyDeliveryMode === "message_tool_only" ? ["message"] : [];
+  const { runtimePluginToolGrant } = params;
+  const runtimeAlsoAllow = [
+    ...(sourceReplyDeliveryMode === "message_tool_only" ? ["message"] : []),
+    ...(runtimePluginToolGrant?.toolNames ?? []),
+  ];
   const resolveConfiguredToolPolicy = (config: OpenClawConfig) =>
     resolveEffectiveToolPolicy({
       config,
@@ -492,7 +497,13 @@ export async function resolveGatewayScopedTools(
     sandboxContainerWorkdir: sandbox?.containerWorkdir,
     sandboxFsBridge: sandbox?.fsBridge,
     sandboxReadOnlyResourceMounts: sandbox?.readOnlyResourceMounts,
-    pluginToolAllowlist: collectExplicitAllowlist(catalogPolicies),
+    pluginToolAllowlist: appendRuntimePluginToolGrant(
+      collectExplicitAllowlist(catalogPolicies),
+      runtimePluginToolGrant,
+    ),
+    ...(runtimePluginToolGrant
+      ? { runtimePluginToolOwnerId: runtimePluginToolGrant.pluginId }
+      : {}),
     pluginToolDenylist: catalogDenylist,
     cronCreatorToolAllowlist,
     cronCreatorToolAllowlistCaptureRef,

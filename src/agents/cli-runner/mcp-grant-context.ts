@@ -241,6 +241,9 @@ export function buildCliMcpGrantContext(params: {
     ...(params.run.toolExecutionAllow || params.run.controlOperation
       ? { toolExecutionAllow: [...(params.run.toolExecutionAllow ?? [])] }
       : {}),
+    ...(params.run.runtimePluginToolGrant
+      ? { runtimePluginToolGrant: structuredClone(params.run.runtimePluginToolGrant) }
+      : {}),
     ...(delegationCapability ? { delegationCapability } : {}),
     ...(params.run.scheduledToolPolicy
       ? { scheduledToolPolicy: { ...params.run.scheduledToolPolicy } }
