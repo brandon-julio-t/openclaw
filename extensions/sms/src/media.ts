@@ -90,6 +90,9 @@ const TWILIO_MMS_EXTENSION_BY_TYPE: Readonly<Record<string, string>> = {
   "video/quicktime": ".mov",
   "video/webm": ".webm",
 };
+// OpenClaw detects WAV as audio/wav; Twilio accepts the same bytes only as audio/vnd.wave.
+const TWILIO_WAV_MEDIA_TYPE = "audio/vnd.wave";
+const WAV_MEDIA_TYPES = new Set(["audio/wav", "audio/wave", "audio/x-wav"]);
 const SMS_OUTBOUND_MEDIA_TTL_MS = 10 * 60_000;
 const SMS_OUTBOUND_MEDIA_ID_RE = /^[a-f0-9]{24}$/;
 const SMS_OUTBOUND_MEDIA_TOKEN_PARAM_PREFIX = "__openclaw_mms_token";
@@ -111,6 +114,11 @@ type PrepareHostedSmsMediaParams = {
   mediaReadFile?: (filePath: string) => Promise<Buffer>;
   captionByteLength?: number;
 };
+
+function normalizeTwilioMediaType(contentType: string | undefined): string | undefined {
+  const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
+  return mediaType && WAV_MEDIA_TYPES.has(mediaType) ? TWILIO_WAV_MEDIA_TYPE : mediaType;
+}
 
 function normalizeBasePath(path: string): string {
   const trimmed = path.trim();
@@ -214,7 +222,7 @@ export async function prepareHostedSmsMedia(params: PrepareHostedSmsMediaParams)
       ),
       mediaAccess: resolveOutboundMediaAccess(params),
       validateBeforePersist: (media) => {
-        const contentType = media.contentType?.split(";", 1)[0]?.trim().toLowerCase();
+        const contentType = normalizeTwilioMediaType(media.contentType);
         if (!contentType || !Object.hasOwn(TWILIO_MMS_EXTENSION_BY_TYPE, contentType)) {
           throw new Error(
             `Twilio MMS does not support media type ${contentType || "unknown content type"}.`,
@@ -439,7 +447,7 @@ export async function materializeSmsInboundMedia(params: {
 }
 
 function hostedSmsMediaFileName(id: string, contentType: string | undefined): string | undefined {
-  const normalizedContentType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
+  const normalizedContentType = normalizeTwilioMediaType(contentType);
   const extension =
     normalizedContentType && Object.hasOwn(TWILIO_MMS_EXTENSION_BY_TYPE, normalizedContentType)
       ? TWILIO_MMS_EXTENSION_BY_TYPE[normalizedContentType]
@@ -500,7 +508,12 @@ export async function tryHandleHostedSmsMediaRequest(
     return true;
   }
   res.statusCode = 200;
-  res.setHeader("Content-Type", contentType);
+  res.setHeader(
+    "Content-Type",
+    normalizeTwilioMediaType(contentType) === TWILIO_WAV_MEDIA_TYPE
+      ? TWILIO_WAV_MEDIA_TYPE
+      : contentType,
+  );
   res.setHeader("Content-Length", String(servedMetadata.byteLength));
   res.setHeader("Content-Disposition", `inline; filename="${fileName}"`);
   res.setHeader("Cache-Control", "no-store");

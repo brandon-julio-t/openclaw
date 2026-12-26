@@ -87,6 +87,35 @@ describe("SMS configured media limits", () => {
     await attempt.cleanupHostedMedia();
   });
 
+  it("sends a WAV voice note as Twilio's audio/vnd.wave", async () => {
+    const wav = Buffer.alloc(44 + 480);
+    wav.write("RIFF", 0);
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write("WAVEfmt ", 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(24_000, 24);
+    wav.writeUInt32LE(48_000, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write("data", 36);
+    wav.writeUInt32LE(480, 40);
+    const account = accountFor({ mediaMaxMb: 1 });
+    const attempt = await prepare(account, wav, "voice.wav");
+    const hosted = new URL(attempt.hostedMediaUrl);
+    const request = Object.assign(createSmsTestRequest({ body: "", signature: "" }), {
+      method: "GET",
+      url: `${hosted.pathname}${hosted.search}`,
+    });
+    const response = createSmsTestResponse();
+    await tryHandleHostedSmsMediaRequest(request, response, account.accountId);
+    expect(response.statusCode).toBe(200);
+    expect(response.setHeaderMock).toHaveBeenCalledWith("Content-Type", "audio/vnd.wave");
+    expect(response.endMock).toHaveBeenCalledWith(wav);
+    await attempt.cleanupHostedMedia();
+  });
+
   it("retains Twilio's GIF ceiling when the configured cap is larger", async () => {
     const bytes = Buffer.alloc(5_000_000);
     bytes.write("GIF89a");
