@@ -428,3 +428,12 @@ it("keeps equal-position insertions in caller order and leaves an empty projecti
   expect(unchanged.text).toBe("😀XY");
   expect(unchanged.mapOffset(2)).toBe(2);
 });
+
+it.each([
+  ["1. Who?\n\n2. Photo ok?\n\n27. Yes\n28. No", ["1.", "2.", "27.", "28."]],
+  ["3) a\n   1. b\n   5. c\n7) d", ["3.", "1.", "5.", "7."]],
+  ["1. a\n1. b\n1. c", ["1.", "2.", "3."]],
+  ["1. a\n2. b\n2. c", ["1.", "2.", "3."]],
+])("follows written list numbers forward and counts repeated ones: %j", (source, numbers) => {
+  expect(markdownToIR(source).text.match(/\d+\./gu)).toEqual(numbers);
+});

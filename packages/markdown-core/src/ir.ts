@@ -1044,6 +1044,10 @@ function renderTokens(tokens: MarkdownToken[], state: RenderState): void {
         }
         break;
       case "list_item_open": {
+        const list = state.env.listStack.at(-1);
+        if (list?.type === "ordered") {
+          list.index = Math.max(list.index, Number(token.info) - 1);
+        }
         const leadingInline =
           tokens[tokenIndex + 1]?.type === "paragraph_open" ? tokens[tokenIndex + 2] : undefined;
         const isTask = leadingInline?.type === "inline" && leadingInline.taskListMarker === true;
