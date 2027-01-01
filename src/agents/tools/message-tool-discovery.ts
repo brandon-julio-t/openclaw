@@ -568,9 +568,6 @@ function* resolveMessageToolActionSchemaActionsSteps(
   const filtered = discoveredActions.filter((action) => allow.has(action));
   const filteredChannelActions: Record<string, string[]> = {};
   for (const [channelId, chActions] of Object.entries(discovered.channelActions)) {
-    // Retain every scoped channel even when none of its actions survive the allowlist,
-    // so multi-channel attribution still distinguishes Slack-only actions from an
-    // allowlist-emptied bound channel like WhatsApp.
     filteredChannelActions[channelId] = chActions.filter((action) => allow.has(action));
   }
   return {
@@ -702,8 +699,6 @@ export function resolveAgentAccountId(value?: string): string | undefined {
   return trimmed ? normalizeAccountId(trimmed) : undefined;
 }
 
-// Core-provided outbound actions supported across channels even when an individual
-// channel's describeMessageTool adapter omits them (e.g. WhatsApp relies on core send).
 const CORE_SHARED_MESSAGE_ACTIONS = new Set(["send", "broadcast"]);
 
 function formatChannelSpecificActionsSummary(

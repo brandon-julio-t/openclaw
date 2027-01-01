@@ -753,7 +753,6 @@ describe("multi-channel action attribution in tool description", () => {
       currentChannelProvider: "whatsapp",
       preparedMessageToolCatalog: catalog([
         channel("slack", ["send", "react", "read", "member-info"]),
-        // WhatsApp's real describeMessageTool omits "send" and relies on core send.
         channel("whatsapp", ["react", "poll", "upload-file"]),
       ]),
     });
