@@ -273,6 +273,8 @@ export async function executeCliProcess(params: {
         providerId: context.backendResolved.id,
         captureWebSearch: Boolean(webSearch),
         omitPreToolText: runParams.omitPreToolText,
+        keepCommentaryFiles: runParams.keepCommentaryFiles,
+        isFileSentToSource: params.toolTracking.isFileSentToSource,
         turnTaint: context.turnTaint,
         parseJsonlEvent: context.backendResolved.parseJsonlEvent,
         onJsonlLine: compactionValidator?.observeLine.bind(compactionValidator),

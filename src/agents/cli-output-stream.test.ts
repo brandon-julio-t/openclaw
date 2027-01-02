@@ -691,6 +691,38 @@ it.each(["Checking.\n\n", "MEDIA:/tmp/chart.png\n\n"])(
   },
 );
 
+it.each([false, true])(
+  "keeps commentary files per answer without resending sent ones (%s)",
+  (sent) => {
+    const completed: string[] = [];
+    const parser = createClaudeParser({
+      keepCommentaryFiles: true,
+      isFileSentToSource: (url) => sent && url === "/tmp/a.png",
+      onCommentaryText: () => undefined,
+      onCompletedReply: (text) => completed.push(text),
+    });
+    finishFrames(
+      parser,
+      init("commentary-files"),
+      ...message("Reading back.\nMEDIA:/tmp/a.png"),
+      toolStart("run", 1),
+      messageStop,
+      result("", { openclaw_interim_result: true }),
+      ...message("Started."),
+      messageStop,
+      result("Started.", { openclaw_interim_result: true }),
+      ...message("All finished."),
+      messageStop,
+      result("All finished."),
+    );
+    expect(completed).toEqual([sent ? "Started." : "MEDIA:/tmp/a.png\nStarted."]);
+    expect(parser.getOutput()).toMatchObject({
+      textParts: [...completed, "All finished."],
+      rawFinalText: "All finished.",
+    });
+  },
+);
+
 it("does not redeliver repeated or empty held result acknowledgments", () => {
   const completed: string[] = [];
   const parser = createClaudeParser({ onCompletedReply: (text) => completed.push(text) });

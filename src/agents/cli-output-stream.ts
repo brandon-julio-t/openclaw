@@ -69,6 +69,7 @@ export function createCliJsonlStreamingParser(params: CliJsonlStreamingParserOpt
   let assistantText = "";
   let customThinkingText = "";
   let pendingClaudeText = "";
+  let commentaryText = "";
   let currentClaudeMessageId: string | undefined;
   let currentClaudeMessageText = "";
   let pendingNativeText: string | undefined;
@@ -140,6 +141,9 @@ export function createCliJsonlStreamingParser(params: CliJsonlStreamingParserOpt
     } else {
       nativeReplies.flushCommentary(assistantText.length);
       if (text) {
+        if (params.keepCommentaryFiles) {
+          commentaryText += `${text}\n`;
+        }
         params.onCommentaryText?.(text);
       }
     }
@@ -474,16 +478,23 @@ export function createCliJsonlStreamingParser(params: CliJsonlStreamingParserOpt
       const candidate = (
         keepStreamed ? preservedCandidate : result.text || streamedText || texts.join("\n").trim()
       ).trim();
-      const nextText =
+      const answerText =
         keepStreamed && params.omitPreToolText
           ? omitCliPreToolText(candidate, result.text.trim())
           : candidate;
+      let nextText = answerText;
+      if (commentaryText && answerText) {
+        const isSent = interim ? params.isFileSentToSource : undefined;
+        nextText = omitCliPreToolText(commentaryText + answerText, answerText, isSent);
+        commentaryText = "";
+      }
       const { text, textParts, completedText, streamedTextParts } = appendCliResultText(
         output,
         nextText,
         !streamedText && candidate === lastAnswerText
           ? output?.streamedTextParts?.at(-1)
           : candidate,
+        nextText !== answerText,
       );
       if (completedText) {
         lastAnswerText = result.text.trim() || completedText;
@@ -517,7 +528,7 @@ export function createCliJsonlStreamingParser(params: CliJsonlStreamingParserOpt
       const settled: CliOutput = {
         ...result,
         ...(accepted?.length ? { preToolText: accepted } : {}),
-        ...(params.omitPreToolText ? { streamedTextParts } : {}),
+        ...(params.omitPreToolText || params.keepCommentaryFiles ? { streamedTextParts } : {}),
         ...(coveredNativeReplies && { coveredNativeReplies }),
         ...(params.onNativeReply && nativeReplies.endsAtTool && { endsAtTool: true as const }),
         ...(resumeCheckpointId ? { resumeCheckpointId } : {}),

@@ -33,6 +33,7 @@ import { normalizeChatType } from "../../channels/chat-type.js";
 import { resolveCollapsedSessionAuthPinSource } from "../../config/sessions/auth-profile-override-provenance.js";
 import { resolveCronSavedSubscription } from "../../cron/inference-binding.js";
 import { scheduledNoticePrompt } from "../../infra/scheduled-notice.js";
+import { splitMediaFromOutput } from "../../media/parse.js";
 import { promptAudioInput } from "../../media/prompt-image-input.js";
 import { shouldPreserveUserFacingSessionStateForInputProvenance } from "../../sessions/input-provenance.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
@@ -408,12 +409,15 @@ export async function runCliFallbackCandidate(
             bridgeCliPreambleProgress || bridgeCliDurableCommentary
               ? async (payload) => {
                   const deliveries: unknown[] = [];
-                  if (bridgeCliPreambleProgress) {
+                  const { text: progressText } = splitMediaFromOutput(payload.text, {
+                    extractAudioDirectives: false,
+                  });
+                  if (bridgeCliPreambleProgress && progressText) {
                     deliveries.push(
                       turn.opts?.onItemEvent?.({
                         itemId: payload.itemId,
                         kind: "preamble",
-                        progressText: payload.text,
+                        progressText,
                         ...(bridgeCliDurableCommentary ? { suppressDurableProgress: true } : {}),
                       }),
                     );
@@ -574,6 +578,8 @@ export async function runCliFallbackCandidate(
               !turn.blockStreamingEnabled &&
               !turn.opts?.onPartialReply &&
               !isInternalMessageChannel(hookMessageProvider),
+            keepCommentaryFiles:
+              !bridgeCliDurableCommentary && !isInternalMessageChannel(hookMessageProvider),
             onExecutionPhase: params.signalExecutionPhaseForTyping,
           },
         });

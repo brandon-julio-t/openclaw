@@ -5,6 +5,7 @@ import {
   type McpLoopbackToolCallStart,
   waitForMcpLoopbackToolCallCaptureIdle,
 } from "../../gateway/mcp-http.loopback-runtime.js";
+import { normalizeMediaReferenceForComparison } from "../../media/media-reference-comparison.js";
 import type { CliBackendTurnInterrupt } from "../../plugins/cli-backend.types.js";
 import {
   normalizeAcceptedSessionSpawnResult,
@@ -114,6 +115,7 @@ export function createCliToolTracking(context: PreparedCliRunContext) {
   );
   const messagingToolSentTexts = new Set<string>();
   const messagingToolSentMediaUrls = new Set<string>();
+  const sourceSentFiles = new Set<string>();
   const messagingToolSentTargets = new Map<string, MessagingToolSend>();
   const messagingToolSourceReplyPayloads: MessagingToolSourceReplyPayload[] = [];
   const toolMediaUrls = new Set<string>();
@@ -277,6 +279,10 @@ export function createCliToolTracking(context: PreparedCliRunContext) {
         appendUniqueCliMessagingEvidence(messagingToolSentTexts, [content.text]);
       }
       appendUniqueCliMessagingEvidence(messagingToolSentMediaUrls, content.mediaUrls ?? []);
+      if (deliveredCurrentSourceReply) {
+        const files = (content.mediaUrls ?? []).map(normalizeMediaReferenceForComparison);
+        appendUniqueCliMessagingEvidence(sourceSentFiles, files);
+      }
     }
     if (deliveredCurrentSourceReply || (sourceReplyPayload && sourceReplyFinal)) {
       didDeliverSourceReplyViaMessageTool ||= deliveredCurrentSourceReply && !progress;
@@ -690,6 +696,8 @@ export function createCliToolTracking(context: PreparedCliRunContext) {
       turnInputs.push(recorder);
       yieldTurnEnd.beginInput();
     },
+    isFileSentToSource: (url: string) =>
+      sourceSentFiles.has(normalizeMediaReferenceForComparison(url)),
     shouldSuppressAssistantOutput,
     getActiveLoopbackAskUserDeadline: askUserDeadlines.get,
     setOnActiveLoopbackAskUserDeadlineChange: askUserDeadlines.setOnChange,

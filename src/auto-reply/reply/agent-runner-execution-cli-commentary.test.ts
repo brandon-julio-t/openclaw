@@ -446,6 +446,97 @@ it.each(
   },
 );
 
+const fileNote = (file: string, tool: string): ScriptedMessage => ({
+  blocks: [`Reading back.\nMEDIA:/tmp/${file}`, { tool }],
+});
+const answered = (text: string): ScriptedMessage => ({ blocks: [text], result: text });
+
+it.each(
+  [false, true].flatMap((partial) =>
+    [
+      {
+        name: "a file before a tool call",
+        messages: [fileNote("a.png", "t1"), answered("Done.")],
+        expected: [{ text: "Done.", mediaUrls: ["/tmp/a.png"] }],
+      },
+      {
+        name: "a file repeated in a later note and in the answer",
+        messages: [
+          fileNote("a.png", "t1"),
+          fileNote("a.png", "t2"),
+          fileNote("b.png", "t3"),
+          answered("Done.\nMEDIA:/tmp/a.png"),
+        ],
+        expected: [{ text: "Done.", mediaUrls: ["/tmp/b.png", "/tmp/a.png"] }],
+      },
+      {
+        name: "files of two completed answers",
+        messages: [
+          fileNote("a.png", "t1"),
+          answered("First."),
+          fileNote("b.png", "t2"),
+          answered("Second."),
+        ],
+        expected: [
+          { text: "First.", mediaUrls: ["/tmp/a.png"] },
+          { text: "Second.", mediaUrls: ["/tmp/b.png"] },
+        ],
+      },
+      {
+        name: "a new file before the same answer",
+        messages: [answered("Done."), fileNote("a.png", "t1"), answered("Done.")],
+        expected: [{ text: "Done." }, { text: "Done.", mediaUrls: ["/tmp/a.png"] }],
+      },
+      {
+        name: "an answer repeated without a new file",
+        messages: [fileNote("a.png", "t1"), answered("Done."), answered("Done.")],
+        expected: [{ text: "Done.", mediaUrls: ["/tmp/a.png"] }],
+      },
+      {
+        name: "a deliberately silent turn",
+        messages: [fileNote("a.png", "t1"), answered("NO_REPLY")],
+        expected: [],
+      },
+    ].map((scenario) => Object.assign(scenario, { partial })),
+  ),
+)("delivers $name once with a live preview (partial=$partial)", async (scenario) => {
+  scriptCliMessages(scenario.messages);
+  const { onPartialReply, onItemEvent } = replySpies();
+  const result = await executeCliTurn(
+    { onItemEvent, progressPreambleEnabled: true, ...(scenario.partial ? { onPartialReply } : {}) },
+    false,
+  );
+  assert(result.kind === "success");
+  const replies = (result.runResult.payloads ?? []).map(({ text }) => {
+    const reply = prepareCliReplyPayload(text ?? "");
+    return reply.mediaUrls?.length
+      ? { text: reply.text, mediaUrls: reply.mediaUrls }
+      : { text: reply.text };
+  });
+  expect(replies).toEqual(scenario.expected);
+  const previews = onItemEvent.mock.calls.flatMap(([item]) =>
+    item.kind === "preamble" ? [item.progressText] : [],
+  );
+  expect(new Set(previews)).toEqual(new Set(["Reading back."]));
+});
+
+it.each([
+  { opts: { commentaryPayloadsEnabled: true }, blockStreaming: false },
+  { opts: {}, blockStreaming: true },
+])("leaves a file with the note that already sends it: $opts", async ({ opts, blockStreaming }) => {
+  useRawBlockDelivery();
+  scriptCliMessages([fileNote("a.png", "t1"), answered("Done.")]);
+  const { onBlockReply, onItemEvent } = replySpies();
+  const result = await executeCliTurn(
+    { onBlockReply, onItemEvent, progressPreambleEnabled: true, ...opts },
+    blockStreaming,
+  );
+  expect(onBlockReply).toHaveBeenCalledOnce();
+  expect(onBlockReply.mock.calls[0]?.[0]).toMatchObject({ mediaUrls: ["/tmp/a.png"] });
+  assert(result.kind === "success");
+  expect(result.runResult.payloads).toEqual([{ text: "Done." }]);
+});
+
 it("delivers commentary payloads without block streaming", async () => {
   useRawBlockDelivery();
   mockCommentary("A durable commentary update.", "commentary-payload-1", "Final answer.");
